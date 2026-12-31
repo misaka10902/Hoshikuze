@@ -75,11 +75,9 @@ android {
                 enable = true
             }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                error("Release 构建缺少 Hoshikuze 签名配置（signing/hoshikuze-release.jks 与 local.properties / SIGNING_* 环境变量）")
-            }
+            // 缺少签名时不在这里报错：debug、测试等任务不依赖 Release 签名，
+            // 只有真正要产出 Release 包的任务才在 releaseSigningRequiredTasks 中失败。
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
         }
     }
 
@@ -133,6 +131,26 @@ ksp {
 
 tasks.withType<Test>().configureEach {
     inputs.dir(layout.projectDirectory.dir("schemas")).withPropertyName("roomSchemas")
+}
+
+// 只有产出 Release 包（或安装 Release）的任务才强制要求签名；debug、test、lintDebug 等
+// 在没有 keystore / SIGNING_* 的机器与 CI 上必须能正常执行。
+val releaseSigningRequiredTasks = setOf(
+    "assembleRelease",
+    "bundleRelease",
+    "packageRelease",
+    "packageReleaseBundle",
+    "installRelease",
+    "validateSigningRelease",
+)
+tasks.matching { it.name in releaseSigningRequiredTasks }.configureEach {
+    // 先落到局部变量再进 doFirst：直接引用脚本顶层属性会让配置缓存序列化整个脚本对象。
+    val signingConfigured = hasReleaseSigning
+    doFirst {
+        check(signingConfigured) {
+            "Release 构建缺少 Hoshikuze 签名配置（signing/hoshikuze-release.jks 与 local.properties / SIGNING_* 环境变量）"
+        }
+    }
 }
 
 dependencies {
@@ -227,7 +245,11 @@ tasks.register("stripReleaseMetaInf") {
     val ksPass = releaseStorePassword
     val keyAlias = releaseKeyAlias
     val keyPass = releaseKeyPassword
+    val signingConfigured = hasReleaseSigning
     doLast {
+        // 缺签名时 assembleRelease 已在打包前失败，finalizer 仍会执行到这里；
+        // 此时不能用空口令去重签旧 APK，直接跳过。
+        if (!signingConfigured) return@doLast
         val apkFile = apk.get().asFile
         if (!apkFile.isFile) return@doLast
         val tmp = stripped.get().asFile

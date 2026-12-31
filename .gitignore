@@ -1,0 +1,19 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+/bookSource.json
+
+# 临时文件：截图、探针输出等，不入库
+/tmp/
+
+# Python 字节码缓存（tools/ 下脚本运行产生）
+__pycache__/
+

@@ -1,0 +1,70 @@
+package moe.hoshikuze.reader.ui.components
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+@Composable
+fun ErrorState(
+    message: String,
+    modifier: Modifier = Modifier,
+    title: String = "加载失败",
+    onRetry: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+    tertiaryLabel: String? = null,
+    onTertiary: (() -> Unit)? = null,
+) {
+    Box(modifier.fillMaxSize().padding(Dimens.gapXXL), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                AppIcons.Report,
+                contentDescription = null,
+                Modifier.size(Dimens.iconXL),
+                tint = MiuixTheme.colorScheme.dividerLine,
+            )
+            Text(
+                title,
+                Modifier.padding(top = Dimens.gapL),
+                style = MiuixTheme.textStyles.headline2,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                message,
+                Modifier.padding(top = Dimens.gapS),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
+            if (onRetry != null || onSecondary != null) {
+                Spacer(Modifier.height(Dimens.gapXL))
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.gapM)) {
+                    if (onRetry != null) {
+                        SecondaryButton(text = "重试", onClick = onRetry)
+                    }
+                    if (secondaryLabel != null && onSecondary != null) {
+                        PrimaryButton(text = secondaryLabel, onClick = onSecondary)
+                    }
+                }
+            }
+            if (tertiaryLabel != null && onTertiary != null) {
+                Spacer(Modifier.height(Dimens.gapS))
+                AppTextButton(tertiaryLabel, onClick = onTertiary)
+            }
+        }
+    }
+}

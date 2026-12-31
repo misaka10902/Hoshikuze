@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Backup / 设备迁移的资源排除规则。
+
+  cloud-backup 要排掉 filesDir 里的大块头。Auto Backup 每个应用只有 25 MB 配额，**超了不是少备一点，
+  而是整次备份直接跳过** —— 书库数据库与阅读进度这些真正要保住的东西也就一起没了。
+    - cache/   临时文件：重新打开本地书时会再生成。
+    - covers/  本地书的封面：从书文件里抽出来的，重新导入时会再抽一次。
+    - logs/    系统运行日志及本机操作诊断记录：只对这台设备当时的问题有意义。
+    - books/   导入的书文件：一本带插图的 epub 就能吃掉大半配额，几本下来必超。恢复后书行还在，
+               只是文件不在 —— 在书架重新导入同一个文件就补上
+               （BookRepository 认「有书行、没文件」的占位，沿用原来的进度/分组）。
+  device-transfer 没有配额，换机时用户要的正是原样搬家：书文件、封面照带，只排日志。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="cache/" />
+        <exclude domain="file" path="covers/" />
+        <exclude domain="file" path="logs/" />
+        <exclude domain="file" path="books/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="logs/" />
+    </device-transfer>
+</data-extraction-rules>

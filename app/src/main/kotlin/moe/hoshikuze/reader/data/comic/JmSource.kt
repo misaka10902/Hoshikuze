@@ -55,12 +55,28 @@ internal object JmSource {
             ComicCard("jm-" + it.getString("id"), it.optString("title"), it.optString("author"), it.optString("cover"))
         }.distinctBy { it.id }
     }
-    suspend fun home(): List<ComicHomeSection> {
-        val comics = JmSession.read("/").cards()
-        check(comics.isNotEmpty()) { "未读取到 JM 推荐，请刷新" }
-        return listOf(ComicHomeSection("jm", "JM 推荐", comics))
+    suspend fun home(section: String): List<ComicHomeSection> {
+        val path = when (section) {
+            "new" -> "/albums?o=mr&t=a&page=1"
+            "rankDay" -> "/albums?o=mv&t=t&page=1"
+            "rankWeek" -> "/albums?o=mv&t=w&page=1"
+            "rankMonth" -> "/albums?o=mv&t=m&page=1"
+            "weekly" -> "/week?type=manga"
+            else -> "/"
+        }
+        val comics = JmSession.read(path).cards()
+        check(comics.isNotEmpty()) { "未读取到 JM 栏目，请刷新" }
+        return listOf(ComicHomeSection(section, "JM", comics))
     }
-    val categories = listOf("同人誌","單行本","短篇","漢化","彩色","中文").map { ComicCategory(it,"jm-$it",0) }
+    private val genres = mapOf("doujin" to "同人志", "single" to "单行本", "short" to "短篇",
+        "hanman" to "韩漫", "meiman" to "美漫", "3D" to "3D", "another" to "其他")
+    val categories = genres.map { ComicCategory(it.value,"jm-cat-"+it.key,0) }
+    suspend fun category(slug: String, page: Int): ComicCategoryPage {
+        require(slug in genres)
+        val data = JmSession.read("/albums/$slug?page=$page&o=mr&t=a")
+        val cards = data.cards()
+        return ComicCategoryPage(cards, page * cards.size + if (data.optBoolean("next")) 1 else 0)
+    }
     suspend fun search(query: String, page: Int): ComicCategoryPage {
         val code = query.trim().removePrefix("JM").removePrefix("jm")
         val path = if (code.numeric() && query.trim().startsWith("JM",true)) "/album/$code"

@@ -124,17 +124,17 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
     }
     private fun parseCardArray(root: JsonObject?, key: String): List<ComicCard> =
         root?.arr(key)?.mapNotNull { parseWrappedCard(it as? JsonObject) }.orEmpty()
-    suspend fun homeSections(): Result<List<ComicHomeSection>> = call {
-        if (jm()) return@call JmSource.home()
+    suspend fun homeSections(section: String = "rec"): Result<List<ComicHomeSection>> = call {
+        if (jm()) return@call JmSource.home(section)
         val results = client.api("GET", "/api/v3/h5/homeIndex").obj() ?: JsonObject(emptyMap())
         buildList {
-            results.arr("recComics")?.let { addSection("rec", "推荐", it) }
+            (results.obj("recComics")?.arr("list") ?: results.arr("recComics"))?.let { addSection("rec", "推荐", it) }
             results.arr("hotComics")?.let { addSection("hot", "热门更新", it) }
             results.arr("newComics")?.let { addSection("new", "最新上架", it) }
             results.obj("finishComics")?.arr("list")?.let { addSection("finish", "完结漫画", it) }
-            results.arr("rankDayComics")?.let { addSection("rankDay", "日榜", it) }
-            results.arr("rankWeekComics")?.let { addSection("rankWeek", "周榜", it) }
-            results.arr("rankMonthComics")?.let { addSection("rankMonth", "月榜", it) }
+            (results.obj("rankDayComics")?.arr("list") ?: results.arr("rankDayComics"))?.let { addSection("rankDay", "日榜", it) }
+            (results.obj("rankWeekComics")?.arr("list") ?: results.arr("rankWeekComics"))?.let { addSection("rankWeek", "周榜", it) }
+            (results.obj("rankMonthComics")?.arr("list") ?: results.arr("rankMonthComics"))?.let { addSection("rankMonth", "月榜", it) }
         }
     }
     private fun MutableList<ComicHomeSection>.addSection(id: String, title: String, arr: JsonArray) {
@@ -157,6 +157,7 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
         (parse("top", true) + parse("theme", false)).distinctBy { it.pathWord }
     }
     suspend fun categoryComics(theme: String, top: Boolean = false, page: Int = 1): Result<ComicCategoryPage> = call {
+        if (theme.startsWith("jm-cat-")) return@call JmSource.category(theme.removePrefix("jm-cat-"), page)
         if (theme.startsWith("jm-")) return@call JmSource.search(theme.drop(3), page)
         val offset = (page.coerceAtLeast(1) - 1) * 21
         val query = buildMap {

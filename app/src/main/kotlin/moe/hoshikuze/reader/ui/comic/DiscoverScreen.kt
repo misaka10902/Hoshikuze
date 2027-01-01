@@ -28,7 +28,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import moe.hoshikuze.reader.data.prefs.AppPrefs
+import moe.hoshikuze.reader.ui.components.GlassDropdownPopup
+import org.koin.compose.koinInject
+import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,8 +76,38 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-private const val DISCOVER_TAB_RECOMMEND = 0
-private val DiscoverTabs = listOf("推荐", "分类")
+private val ranks = listOf("rankDay" to "日榜", "rankWeek" to "周榜", "rankMonth" to "月榜")
+private val updates = listOf("hot" to "热门更新", "new" to "最新上架")
+private val copyTabs = listOf("rec" to "推荐", "hot" to "更新", "rankDay" to "排行", "finish" to "完结", "category" to "分类")
+private val jmTabs = listOf("rec" to "推荐", "new" to "最新", "rankDay" to "排行", "weekly" to "每周", "category" to "分类")
+
+@Composable
+private fun SourceMenu(jm: Boolean) {
+    val prefs = koinInject<AppPrefs>()
+    val scope = rememberCoroutineScope()
+    val anchor = rememberGlassPopupAnchor()
+    val haptic = LocalHapticFeedback.current
+    var open by remember { mutableStateOf(false) }
+    val color = if (open) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
+    Box(contentAlignment = Alignment.CenterEnd) {
+        Row(
+            Modifier.height(44.dp).clickable(role = Role.DropdownList) {
+                open = true
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+            }.padding(horizontal = Dimens.gapS).glassPopupAnchorValue(anchor),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (jm) "JM漫画" else "拷贝漫画", modifier = Modifier.padding(end = Dimens.gapS),
+                style = MiuixTheme.textStyles.body2, color = color, maxLines = 1)
+            DropdownArrowEndAction(actionColor = color)
+        }
+        GlassDropdownPopup(show = open, anchor = anchor, onDismissRequest = { open = false },
+            items = listOf(AppPrefs.COMIC_SOURCE_COPY to "拷贝漫画", "jm" to "JM漫画").map { (id, title) ->
+                DropdownItem(text = title, selected = (id == "jm") == jm,
+                    onClick = { scope.launch { prefs.setComicSource(id) } })
+            })
+    }
+}
 @Composable
 fun DiscoverScreen(
     onOpenComic: (String) -> Unit,
@@ -75,8 +118,14 @@ fun DiscoverScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pageColor = settingsPageColor()
     val topBarScroll = rememberAppTopBarScroll()
-    val gridState = rememberLazyGridState()
-    var tab by rememberSaveable { mutableIntStateOf(DISCOVER_TAB_RECOMMEND) }
+    val tabs = if (state.jm) jmTabs else copyTabs
+    val sub = when {
+        ranks.any { it.first == state.section } -> ranks
+        !state.jm && updates.any { it.first == state.section } -> updates
+        else -> emptyList()
+    }
+    val primary = sub.firstOrNull()?.first ?: state.section
+    val tab = tabs.indexOfFirst { it.first == primary }.coerceAtLeast(0)
     var pullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(state.loading) {
         if (!state.loading) pullRefreshing = false
@@ -90,14 +139,24 @@ fun DiscoverScreen(
                 title = "发现",
                 scrollBehavior = topBarScroll,
                 containerColor = pageColor,
+                actions = { SourceMenu(state.jm) },
                 bottomContent = {
+                    Column {
                     AppTextTabs(
-                        labels = DiscoverTabs,
+                        labels = tabs.map { it.second },
                         selectedIndex = tab,
-                        onSelect = { tab = it },
+                        onSelect = { if (it != tab) viewModel.select(tabs[it].first) },
                         modifier = Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
                         fillWidth = true,
                     )
+                    if (sub.isNotEmpty()) AppTextTabs(
+                        labels = sub.map { it.second },
+                        selectedIndex = sub.indexOfFirst { it.first == state.section },
+                        onSelect = { viewModel.select(sub[it].first) },
+                        modifier = Modifier.padding(start = Dimens.gapM, end = Dimens.gapM, bottom = Dimens.gapS),
+                        fillWidth = true,
+                    )
+                    }
                 },
             )
         },
@@ -109,7 +168,7 @@ fun DiscoverScreen(
                 .pageScroll(),
         ) {
             AnimatedContent(
-                targetState = tab,
+                targetState = state.jm to state.section,
                 transitionSpec = {
                     ContentTransform(
                         targetContentEnter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
@@ -120,7 +179,8 @@ fun DiscoverScreen(
                 label = "discoverTabFade",
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                if (page == DISCOVER_TAB_RECOMMEND) {
+                if (page.second != "category") {
+                    val gridState = rememberLazyGridState()
                     PullToRefresh(
                         isRefreshing = pullRefreshing && state.loading,
                         onRefresh = {

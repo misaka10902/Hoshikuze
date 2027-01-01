@@ -1,6 +1,5 @@
 package moe.hoshikuze.reader.ui.home
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -111,7 +110,7 @@ fun HomeScreen(
     val navGroupWidth = HomeDockGeometry.groupWidth(items.size, NAV_HEIGHT)
     val density = LocalDensity.current
     val pageColor = settingsPageColor()
-    val navBackdrop = if (tab == HomeTab.DISCOVER && moe.hoshikuze.reader.ui.comic.isJmSource()) null else rememberGlassBackdrop(pageColor)
+    val navBackdrop = rememberGlassBackdrop(pageColor)
     val bottomDockInset = with(density) {
         WindowInsets.navigationBarsIgnoringVisibility
             .union(WindowInsets.captionBar)
@@ -141,7 +140,7 @@ fun HomeScreen(
                             HomeTabPager(pagerState, Modifier.matchParentSize(), enabled = selectionBar == null) { page ->
                                 CompositionLocalProvider(LocalOverlayBackdropActive provides (page == tab.ordinal)) {
                                     TabContent(
-                                        HomeTab.entries[page], searchExpanded, onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
+                                        HomeTab.entries[page], onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
                                         onSelectionChange = { selectionBar = it },
                                     )
                                 }
@@ -171,7 +170,7 @@ fun HomeScreen(
                             HomeTabPager(pagerState, Modifier.matchParentSize(), enabled = selectionBar == null) { page ->
                                 CompositionLocalProvider(LocalOverlayBackdropActive provides (page == tab.ordinal)) {
                                     TabContent(
-                                        HomeTab.entries[page], searchExpanded, onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
+                                        HomeTab.entries[page], onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
                                         bottomBar = { Box(Modifier.fillMaxWidth().height(barHeight)) },
                                         floatingAboveBarHeight = barLift,
                                         onSelectionChange = { selectionBar = it },
@@ -238,7 +237,6 @@ fun HomeScreen(
 @Composable
 private fun TabContent(
     tab: HomeTab,
-    searchExpanded: Boolean,
     onOpenBook: (String) -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenComic: (String) -> Unit,
@@ -256,16 +254,7 @@ private fun TabContent(
     onSelectionChange: (List<SelectionAction>?) -> Unit = {},
 ) {
     when (tab) {
-        HomeTab.DISCOVER -> if (moe.hoshikuze.reader.ui.comic.isJmSource()) {
-            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                moe.hoshikuze.reader.ui.comic.JmPage(
-                    query = "",
-                    active = LocalOverlayBackdropActive.current && !searchExpanded,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                )
-                bottomBar()
-            }
-        } else DiscoverScreen(
+        HomeTab.DISCOVER -> DiscoverScreen(
             onOpenComic = onOpenComic,
             onOpenCategory = onOpenCategory,
             bottomBar = bottomBar,

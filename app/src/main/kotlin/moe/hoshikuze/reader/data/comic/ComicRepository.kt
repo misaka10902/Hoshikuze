@@ -1,5 +1,6 @@
 package moe.hoshikuze.reader.data.comic
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -63,7 +64,9 @@ data class ComicCategoryPage(
     val comics: List<ComicCard>,
     val total: Int,
 )
-class ComicRepository(val client: ComicClient) {
+class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.prefs.AppPrefs) {
+    val source = prefs.comicSource
+    private suspend fun jm() = source.first() == "jm"
     private val chapterCache = mutableMapOf<String, ComicChapterImages>()
     private suspend fun <T> call(block: suspend () -> T): Result<T> = withContext(Dispatchers.Default) {
         try {
@@ -122,6 +125,7 @@ class ComicRepository(val client: ComicClient) {
     private fun parseCardArray(root: JsonObject?, key: String): List<ComicCard> =
         root?.arr(key)?.mapNotNull { parseWrappedCard(it as? JsonObject) }.orEmpty()
     suspend fun homeSections(): Result<List<ComicHomeSection>> = call {
+        if (jm()) return@call JmSource.home()
         val results = client.api("GET", "/api/v3/h5/homeIndex").obj() ?: JsonObject(emptyMap())
         buildList {
             results.arr("recComics")?.let { addSection("rec", "推荐", it) }
@@ -138,6 +142,7 @@ class ComicRepository(val client: ComicClient) {
         if (cards.isNotEmpty()) add(ComicHomeSection(id, title, cards))
     }
     suspend fun categories(): Result<List<ComicCategory>> = call {
+        if (jm()) return@call JmSource.categories
         val results = client.api(
             "GET",
             "/api/v3/h5/filter/comic/tags",
@@ -152,6 +157,7 @@ class ComicRepository(val client: ComicClient) {
         (parse("top", true) + parse("theme", false)).distinctBy { it.pathWord }
     }
     suspend fun categoryComics(theme: String, top: Boolean = false, page: Int = 1): Result<ComicCategoryPage> = call {
+        if (theme.startsWith("jm-")) return@call JmSource.search(theme.drop(3), page)
         val offset = (page.coerceAtLeast(1) - 1) * 21
         val query = buildMap {
             put("limit", "21")
@@ -169,6 +175,7 @@ class ComicRepository(val client: ComicClient) {
         ComicCategoryPage(comics, results.int("total") ?: comics.size)
     }
     suspend fun authorComics(author: ComicAuthor, page: Int = 1): Result<ComicCategoryPage> = call {
+        if (author.pathWord.startsWith("jm-")) return@call JmSource.search(author.name, page)
         val offset = (page.coerceAtLeast(1) - 1) * 21
         val root = if (author.pathWord.isNotBlank()) {
             client.api(
@@ -193,6 +200,7 @@ class ComicRepository(val client: ComicClient) {
         ComicCategoryPage(comics, root?.int("total") ?: comics.size)
     }
     suspend fun search(query: String, page: Int = 1): Result<List<ComicCard>> = call {
+        if (jm()) return@call JmSource.search(query, page).comics
         val offset = (page.coerceAtLeast(1) - 1) * 21
         val root = client.api(
             "GET",
@@ -202,6 +210,7 @@ class ComicRepository(val client: ComicClient) {
         parseCards(root)
     }
     suspend fun detail(pathWord: String): Result<ComicDetail> = call {
+        if (pathWord.matches(Regex("jm-[0-9]+"))) return@call JmSource.detail(pathWord)
         val root = client.api("GET", "/api/v3/comic2/${percentEncodeValue(pathWord)}").obj()
             ?: throw CopyMangaException(-1, "漫画详情数据异常")
         val results = root.obj("results") ?: root
@@ -255,6 +264,7 @@ class ComicRepository(val client: ComicClient) {
         return chapters
     }
     suspend fun chapterImages(chapterId: String): Result<ComicChapterImages> = call {
+        if (chapterId.matches(Regex("jm-[0-9]+"))) return@call JmSource.chapter(chapterId)
         chapterCache[chapterId]?.let { return@call it }
         val separator = chapterId.indexOf('|')
         if (separator <= 0) throw CopyMangaException(-1, "章节编号无效")

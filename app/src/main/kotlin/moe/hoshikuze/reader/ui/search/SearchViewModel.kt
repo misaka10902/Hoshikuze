@@ -91,7 +91,6 @@ class SearchViewModel(
         _comicSearch.value = ComicSearchState(keyword = keyword, loading = true)
         comicJob = viewModelScope.launch(Dispatchers.Default) {
             delay(320L)
-            if (appPrefs.comicSource.first() == "jm") return@launch
             val result = comicRepo.search(keyword)
             if (isActive) {
                 _comicSearch.value = result.fold(

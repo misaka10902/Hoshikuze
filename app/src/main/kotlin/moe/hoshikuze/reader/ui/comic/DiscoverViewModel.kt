@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.Job
 import moe.hoshikuze.reader.data.comic.ComicCard
 import moe.hoshikuze.reader.data.comic.ComicCategory
 import moe.hoshikuze.reader.data.comic.ComicRepository
@@ -20,13 +22,23 @@ data class DiscoverUiState(
 class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
     private val _state = MutableStateFlow(DiscoverUiState())
     val state: StateFlow<DiscoverUiState> = _state.asStateFlow()
+    private var homeJob: Job? = null
+    private var categoriesJob: Job? = null
     init {
-        load()
-        loadCategories()
+        viewModelScope.launch {
+            repo.source.distinctUntilChanged().collect {
+                homeJob?.cancel()
+                categoriesJob?.cancel()
+                _state.value = DiscoverUiState()
+                load()
+                loadCategories()
+            }
+        }
     }
     fun load() {
         _state.value = _state.value.copy(loading = true, error = null)
-        viewModelScope.launch {
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch {
             try {
                 repo.homeSections().fold(
                     onSuccess = { sections ->
@@ -47,7 +59,8 @@ class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
     }
     fun loadCategories() {
         _state.value = _state.value.copy(categoriesLoading = true, categoriesError = null)
-        viewModelScope.launch {
+        categoriesJob?.cancel()
+        categoriesJob = viewModelScope.launch {
             try {
                 repo.categories().fold(
                     onSuccess = { categories ->

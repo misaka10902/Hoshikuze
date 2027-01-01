@@ -57,6 +57,8 @@ class HoshikuzeApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .memoryCache { ImageMemory.newCoverCache() }
-            .components { add(OkHttpNetworkFetcherFactory()) }
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = {
+                okhttp3.OkHttpClient.Builder().addInterceptor(moe.hoshikuze.reader.data.comic.JmImages).build()
+            })) }
             .build()
 }

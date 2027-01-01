@@ -175,7 +175,7 @@ fun ComicDetailScreen(
                                     enabled = firstChapter != null,
                                     modifier = Modifier.weight(1f),
                                 )
-                                CommentButton(onClick = { showComments = true })
+                                if (!detail.id.startsWith("jm-")) CommentButton(onClick = { showComments = true })
                             }
                             Row(
                                 Modifier.fillMaxWidth(),

@@ -58,6 +58,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 }
             }
             HoshikuzeTheme(config = themeConfig) {
+                moe.hoshikuze.reader.ui.comic.JmSession.Host()
                 AppNavHost(
                     externalFile = externalFiles.firstOrNull(),
                     onExternalFileHandled = { request -> externalFiles = externalFiles.filterNot { it === request } },

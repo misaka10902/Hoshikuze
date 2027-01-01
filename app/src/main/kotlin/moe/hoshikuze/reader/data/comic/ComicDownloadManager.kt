@@ -112,6 +112,7 @@ class ComicDownloadManager(
         }.sortedByDescending { it.chapterCount }
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
     private val http = OkHttpClient.Builder()
+        .addInterceptor(JmImages)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)

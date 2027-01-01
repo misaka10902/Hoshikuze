@@ -57,7 +57,7 @@ val appModule = module {
     single { ReaderPrefs(androidContext()) { id -> get<ReaderFontStore>().isAvailable(id) } }
     single { AppPrefs(androidContext()) }
     single { ComicClient(androidContext()) }
-    single { ComicRepository(get()) }
+    single { ComicRepository(get(), get()) }
     single { ComicLibrary(androidContext()) }
     single { ComicDownloadManager(androidContext(), get()) }
     single { ComicReaderPrefs(androidContext()) }

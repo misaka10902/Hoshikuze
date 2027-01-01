@@ -213,13 +213,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    SearchTab.COMIC -> if (moe.hoshikuze.reader.ui.comic.isJmSource()) {
-                        moe.hoshikuze.reader.ui.comic.JmPage(
-                            query = state.query.trim(),
-                            active = expanded,
-                            modifier = Modifier.fillMaxSize().padding(top = resultTop),
-                        )
-                    } else when {
+                    SearchTab.COMIC -> when {
                         comics == null || (comics.loading && comics.comics.isEmpty()) -> Box(
                             Modifier.fillMaxSize().padding(top = resultTop),
                             contentAlignment = Alignment.Center,

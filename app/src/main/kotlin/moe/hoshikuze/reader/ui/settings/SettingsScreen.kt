@@ -209,7 +209,7 @@ fun SettingsScreen(
                 SettingGroup {
                     SpinnerSettingRow(
                         title = "书源选择",
-                        subtitle = "JM 使用站内网页搜索和阅读，其他预览源仍使用拷贝漫画",
+                        subtitle = "拷贝漫画和 JM 支持原生阅读，其他书源仅供预览",
                         options = COMIC_SOURCE_OPTIONS,
                         selectedId = comicSource,
                         onSelect = { option -> scope.launch { appPrefs.setComicSource(option.id) } },
@@ -281,7 +281,7 @@ private const val LINE_AUTO = "__auto__"
 private const val LINE_CUSTOM = "__custom__"
 private val COMIC_SOURCE_OPTIONS = listOf(
     PickerOption(id = AppPrefs.COMIC_SOURCE_COPY, label = "拷贝漫画"),
-    PickerOption(id = "jm", label = "JMComics（网页版）"),
+    PickerOption(id = "jm", label = "JMComics"),
     PickerOption(id = "light_novel", label = "轻小说文库"),
 )
 @Composable

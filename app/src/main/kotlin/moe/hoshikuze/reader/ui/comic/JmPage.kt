@@ -1,125 +1,123 @@
 package moe.hoshikuze.reader.ui.comic
 
 import android.annotation.SuppressLint
-import android.graphics.Bitmap
 import android.net.Uri
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.webkit.WebResourceResponse
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import android.webkit.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.delay
-import moe.hoshikuze.reader.data.prefs.AppPrefs
-import org.koin.compose.koinInject
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
 
-@Composable
-internal fun isJmSource(): Boolean =
-    koinInject<AppPrefs>().comicSourceState.collectAsStateWithLifecycle().value == "jm"
-
-private const val JM_HOME = "https://18comic.vip/"
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-internal fun JmPage(query: String, active: Boolean, modifier: Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var browser by remember { mutableStateOf<WebView?>(null) }
-    var canBack by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var verifying by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf("") }
-    LaunchedEffect(query) {
-        if (query.isNotEmpty()) delay(450)
-        target = if (query.isEmpty()) JM_HOME else
-            JM_HOME + "search/photos?search_query=" + Uri.encode(query)
+// Keep the verification and its original navigation in a single browser session.
+internal object JmSession {
+    private val gate = Mutex()
+    private val queue = kotlinx.coroutines.channels.Channel<Request>()
+    class Request(val path: String, val result: CompletableDeferred<JSONObject>)
+    suspend fun read(path: String): JSONObject = gate.withLock {
+        require(path.startsWith("/") && !path.startsWith("//"))
+        val reply = CompletableDeferred<JSONObject>()
+        try {
+            withTimeoutOrNull(180000) {
+                queue.send(Request(path, reply))
+                reply.await()
+            } ?: error("JM 加载超时，请重试")
+        } finally { reply.cancel() }
     }
-    BackHandler(active && canBack) { browser?.goBack() }
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Text("返回", Modifier.clickable(enabled = canBack) { browser?.goBack() }.padding(10.dp))
-            Text("浏览器打开", Modifier.clickable {
-                val current = browser?.url?.takeIf {
-                    val uri = Uri.parse(it)
-                    uri.scheme == "https" && uri.host == "18comic.vip" &&
-                        !it.contains("__cf") && !it.contains("cdn-cgi/")
-                } ?: target
-                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(current))
-                intent.putExtras(android.os.Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Composable
+    fun Host() {
+        val context = LocalContext.current
+        var verify by remember { mutableStateOf<WebView?>(null) }
+        var current by remember { mutableStateOf<Request?>(null) }
+        LaunchedEffect(context) {
+            for (req in queue) {
+                if (!req.result.isActive) continue
+                current = req
+                val web = WebView(context)
                 try {
-                    context.startActivity(intent)
-                } catch (_: android.content.ActivityNotFoundException) {
-                    android.widget.Toast.makeText(context, "未找到浏览器", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }.padding(10.dp))
-            Text(if (loading) "停止" else "刷新", Modifier.clickable {
-                if (loading) browser?.stopLoading() else browser?.reload()
-            }.padding(10.dp))
-        }
-        Text(if (verifying) "JM 站点验证 · 可用浏览器打开" else "JM · 18comic.vip",
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), maxLines = 1)
-        if (target.isNotEmpty()) key(target) {
-            AndroidView(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                factory = { context ->
-                    WebView(context).apply {
-                        android.util.Log.d("JmRender", "created")
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.javaScriptCanOpenWindowsAutomatically = false
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                if (!request.isForMainFrame) return false
-                                val uri = request.url
-                                val host = uri.host.orEmpty()
-                                return uri.scheme != "https" || (host != "18comic.vip" && !host.endsWith(".18comic.vip"))
-                            }
-                            override fun onReceivedHttpError(
-                                view: WebView, request: WebResourceRequest, response: WebResourceResponse,
-                            ) {
-                                if (request.isForMainFrame && response.responseHeaders?.any {
-                                        it.key.equals("cf-mitigated", true) && it.value.equals("challenge", true)
-                                    } == true) verifying = true
-                            }
-                            override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
-                                android.util.Log.d("JmRender", "started")
-                                loading = true
-                                verifying = false
-                            }
-                            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                                canBack = view.canGoBack()
-                            }
-                            override fun onPageFinished(view: WebView, url: String) {
-                                if (view.url != url) return
-                                android.util.Log.d("JmRender", "finished")
-                                loading = false
-                                val title = view.title.orEmpty()
-                                if (title.startsWith("Just a moment") || title.startsWith("请稍候") ||
-                                    title.startsWith("請稍候")) verifying = true
-                                canBack = view.canGoBack()
+                    web.settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        blockNetworkImage = true
+                    }
+                    var failure: String? = null
+                    web.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest): Boolean =
+                            r.isForMainFrame && (r.url.scheme != "https" || r.url.host != "18comic.vip")
+                        override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) {
+                            if (r.isForMainFrame) failure = "JM 网络错误 " + e.errorCode
+                        }
+                        override fun onReceivedHttpError(view: WebView, r: WebResourceRequest, response: WebResourceResponse) {
+                            if (r.isForMainFrame && response.responseHeaders?.any {
+                                it.key.equals("cf-mitigated", true) && it.value.equals("challenge", true)
+                            } == true && current === req) {
+                                view.settings.blockNetworkImage = false
+                                verify = view
                             }
                         }
-                        verifying = false
-                        browser = this
-                        canBack = false
-                        loadUrl(target)
                     }
-                },
-                onRelease = { view ->
-                    if (browser === view) browser = null
-                    view.stopLoading()
-                    view.webViewClient = WebViewClient()
-                    view.destroy()
-                },
-            )
+                    web.loadUrl("https://18comic.vip" + req.path)
+                    var ticks = 0
+                    while (req.result.isActive) {
+                        delay(400)
+                        failure?.let { error(it) }
+                        if (verify == null && ++ticks > 80) error("JM 请求超时")
+                        if (Uri.parse(web.url.orEmpty()).host != "18comic.vip") continue
+                        val js = CompletableDeferred<String>()
+                        web.evaluateJavascript(moe.hoshikuze.reader.data.comic.JM_EXTRACT) { js.complete(it ?: "null") }
+                        val data = withTimeoutOrNull(3000) { js.await() } ?: continue
+                        if (!data.startsWith("{")) continue
+                        val obj = JSONObject(data)
+                        if (obj.optBoolean("challenge")) {
+                            web.settings.blockNetworkImage = false
+                            verify = web
+                            continue
+                        }
+                        if (!obj.optBoolean("ready")) continue
+                        android.util.Log.i("JmNative", "cards=" + obj.optJSONArray("cards")?.length() +
+                            " chapters=" + obj.optJSONArray("chapters")?.length() +
+                            " pages=" + obj.optJSONArray("pages")?.length())
+                        req.result.complete(obj)
+                    }
+                } catch (e: Exception) {
+                    req.result.completeExceptionally(e)
+                    if (e is CancellationException) throw e
+                } finally {
+                    current = null
+                    verify = null
+                    web.stopLoading()
+                    web.webViewClient = WebViewClient()
+                    (web.parent as? android.view.ViewGroup)?.removeView(web)
+                    web.destroy()
+                }
+            }
+        }
+        verify?.let { view ->
+            val cancel = { current?.result?.completeExceptionally(IllegalStateException("已取消 JM 验证")); Unit }
+            Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Column(Modifier.fillMaxSize().systemBarsPadding().background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surface)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                        Text("JM 站点验证", Modifier.padding(12.dp))
+                        Text("刷新", Modifier.clickable { view.reload() }.padding(12.dp))
+                        Text("取消", Modifier.clickable { cancel() }.padding(12.dp))
+                    }
+                    AndroidView(factory = { ctx -> android.widget.FrameLayout(ctx).apply { addView(view) } }, modifier = Modifier.fillMaxWidth().weight(1f))
+                }
+            }
         }
     }
 }

@@ -105,14 +105,19 @@ fun SearchScreen(
     val keyword = normalizeSearchMatch(state.query)
     val queryField: TextFieldState = rememberTextFieldState()
     LaunchedEffect(expanded) {
-        if (expanded) {
+        if (!expanded) {
             viewModel.reset()
             historyListState.scrollToItem(0)
             tab = SearchTab.COMIC.ordinal
             confirmClearHistory = false
         }
     }
+    var previousKeyword by rememberSaveable { mutableStateOf(keyword) }
+    var previousTab by rememberSaveable { mutableStateOf(tab) }
     LaunchedEffect(keyword, tab) {
+        if (previousKeyword == keyword && previousTab == tab) return@LaunchedEffect
+        previousKeyword = keyword
+        previousTab = tab
         if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
             gridState.scrollToItem(0)
         }
@@ -141,6 +146,7 @@ fun SearchScreen(
         },
     ) { text ->
         LaunchedEffect(text) {
+            if (!expanded || text == viewModel.query) return@LaunchedEffect
             viewModel.setQuery(text)
             if (normalizeSearchMatch(text).isNotEmpty()) {
                 delay(SEARCH_DEBOUNCE_MS)

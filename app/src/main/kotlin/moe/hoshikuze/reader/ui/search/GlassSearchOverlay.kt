@@ -147,12 +147,12 @@ fun GlassSearchOverlay(
     }
     LaunchedEffect(expanded) {
         if (expanded) {
-            queryState.clearText()
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            if (queryState.text.isEmpty() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 focusRequester.requestFocus()
                 keyboard?.show()
             }
         } else if (active) {
+            queryState.clearText()
             focusManager.clearFocus()
             keyboard?.hide()
         }

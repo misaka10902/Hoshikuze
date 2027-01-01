@@ -149,7 +149,7 @@ fun AppNavHost(
                             expanded = searchExpanded,
                             onDismissRequest = { searchExpanded = false },
                             onOpenBook = { searchExpanded = false; nav.go(BookDetailRoute(it)) },
-                            onOpenComic = { searchExpanded = false; nav.go(ComicDetailRoute(it)) },
+                            onOpenComic = { nav.go(ComicDetailRoute(it)) },
                             viewModel = searchVm,
                         )
                     },

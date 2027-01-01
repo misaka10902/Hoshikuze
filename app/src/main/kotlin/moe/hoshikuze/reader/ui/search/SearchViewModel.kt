@@ -31,6 +31,7 @@ data class SearchUiState(
     val history: List<String> = emptyList(),
 )
 data class ComicSearchState(
+    val jm: Boolean = false,
     val keyword: String = "",
     val comics: List<ComicCard> = emptyList(),
     val loading: Boolean = false,
@@ -78,24 +79,33 @@ class SearchViewModel(
                 }
         }
     }
+    val preferredSource = appPrefs.comicSourceState
+    private val results = mutableMapOf<Boolean, ComicSearchState>()
     private var comicJob: kotlinx.coroutines.Job? = null
     fun setQuery(q: String) {
+        if (q == query) return
         queryState.value = q
         _state.value = _state.value.copy(query = q)
-        val keyword = normalizeSearchMatch(q)
         comicJob?.cancel()
-        if (keyword.isEmpty()) {
-            _comicSearch.value = ComicSearchState()
+        results.clear()
+        _comicSearch.value = ComicSearchState()
+    }
+    fun selectSource(useJm: Boolean?) {
+        comicJob?.cancel()
+        val keyword = normalizeSearchMatch(query)
+        if (keyword.isEmpty() || useJm == null) return
+        results[useJm]?.let {
+            _comicSearch.value = it
             return
         }
-        _comicSearch.value = ComicSearchState(keyword = keyword, loading = true)
-        comicJob = viewModelScope.launch(Dispatchers.Default) {
+        _comicSearch.value = ComicSearchState(jm = useJm, keyword = keyword, loading = true)
+        comicJob = viewModelScope.launch {
             delay(320L)
-            val result = comicRepo.search(keyword)
+            val result = comicRepo.search(keyword, useJm)
             if (isActive) {
                 _comicSearch.value = result.fold(
-                    onSuccess = { ComicSearchState(keyword = keyword, comics = it) },
-                    onFailure = { ComicSearchState(keyword = keyword, error = it.message ?: "搜索失败") },
+                    onSuccess = { ComicSearchState(jm = useJm, keyword = keyword, comics = it).also { value -> results[useJm] = value } },
+                    onFailure = { ComicSearchState(jm = useJm, keyword = keyword, error = it.message ?: "搜索失败") },
                 )
             }
         }
@@ -108,6 +118,7 @@ class SearchViewModel(
         viewModelScope.launch { appPrefs.clearSearchHistory() }
     }
     fun reset() {
+        results.clear()
         comicJob?.cancel()
         _comicSearch.value = ComicSearchState()
         _state.value = _state.value.copy(query = "")

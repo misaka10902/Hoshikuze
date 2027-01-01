@@ -75,6 +75,7 @@ import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 private enum class SearchTab(val label: String) {
     COMIC("拷贝"),
+    JM("JM"),
     LOCAL("本地"),
 }
 @Composable
@@ -90,9 +91,12 @@ fun SearchScreen(
     val comicResults by viewModel.comicSearch.collectAsStateWithLifecycle()
     CollectMessages(viewModel.messages)
     var confirmClearHistory by remember { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableStateOf(SearchTab.COMIC.ordinal) }
+    val source by viewModel.preferredSource.collectAsStateWithLifecycle()
+    var selected by rememberSaveable { mutableStateOf<Int?>(null) }
+    val tab = selected ?: if (source == "jm") SearchTab.JM.ordinal else SearchTab.COMIC.ordinal
     val historyListState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    val grids = listOf(rememberLazyGridState(), rememberLazyGridState(), rememberLazyGridState())
+    val gridState = grids[tab]
     val density = LocalDensity.current
     val topInsets = WindowInsets.statusBars
     val topInset = with(density) { topInsets.getTop(density).toDp() }
@@ -108,18 +112,21 @@ fun SearchScreen(
         if (!expanded) {
             viewModel.reset()
             historyListState.scrollToItem(0)
-            tab = SearchTab.COMIC.ordinal
+            selected = null
             confirmClearHistory = false
         }
     }
     var previousKeyword by rememberSaveable { mutableStateOf(keyword) }
-    var previousTab by rememberSaveable { mutableStateOf(tab) }
-    LaunchedEffect(keyword, tab) {
-        if (previousKeyword == keyword && previousTab == tab) return@LaunchedEffect
-        previousKeyword = keyword
-        previousTab = tab
-        if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
-            gridState.scrollToItem(0)
+    LaunchedEffect(state.query, tab, expanded) {
+        if (!expanded) return@LaunchedEffect
+        viewModel.selectSource(when (SearchTab.entries[tab]) {
+            SearchTab.COMIC -> false
+            SearchTab.JM -> true
+            SearchTab.LOCAL -> null
+        })
+        if (previousKeyword != keyword) {
+            previousKeyword = keyword
+            grids.forEach { it.requestScrollToItem(0) }
         }
     }
     GlassSearchOverlay(
@@ -189,7 +196,7 @@ fun SearchScreen(
                 }
             } else {
                 val books = shelfResults?.takeIf { it.keyword == keyword }?.books.orEmpty()
-                val comics = comicResults.takeIf { it.keyword == keyword }
+                val comics = comicResults.takeIf { it.keyword == keyword && it.jm == (tab == SearchTab.JM.ordinal) }
                 when (SearchTab.entries[tab]) {
                     SearchTab.LOCAL -> {
                         if (books.isEmpty()) {
@@ -213,7 +220,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    SearchTab.COMIC -> when {
+                    SearchTab.COMIC, SearchTab.JM -> when {
                         comics == null || (comics.loading && comics.comics.isEmpty()) -> Box(
                             Modifier.fillMaxSize().padding(top = resultTop),
                             contentAlignment = Alignment.Center,
@@ -249,7 +256,7 @@ fun SearchScreen(
                     AppTextTabs(
                         labels = SearchTab.entries.map { it.label },
                         selectedIndex = tab,
-                        onSelect = { tab = it },
+                        onSelect = { selected = it },
                         modifier = Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
                         fillWidth = true,
                     )

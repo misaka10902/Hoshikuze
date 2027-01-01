@@ -199,8 +199,8 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
         val comics = parseCards(root)
         ComicCategoryPage(comics, root?.int("total") ?: comics.size)
     }
-    suspend fun search(query: String, page: Int = 1): Result<List<ComicCard>> = call {
-        if (jm()) return@call JmSource.search(query, page).comics
+    suspend fun search(query: String, useJm: Boolean, page: Int = 1): Result<List<ComicCard>> = call {
+        if (useJm) return@call JmSource.search(query, page).comics
         val offset = (page.coerceAtLeast(1) - 1) * 21
         val root = client.api(
             "GET",

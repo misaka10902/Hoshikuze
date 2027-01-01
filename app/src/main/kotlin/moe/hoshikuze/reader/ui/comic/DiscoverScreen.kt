@@ -1,4 +1,5 @@
 package moe.hoshikuze.reader.ui.comic
+import moe.hoshikuze.reader.data.comic.ComicSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -74,12 +75,13 @@ fun DiscoverScreen(
     val pageColor = settingsPageColor()
     val topBarScroll = rememberAppTopBarScroll()
     val prefs = koinInject<AppPrefs>()
+    val sources = prefs.enabledSourcesState.collectAsStateWithLifecycle().value ?: listOf(state.source)
     val scope = rememberCoroutineScope()
-    val tabs = if (state.jm) jmTabs else copyTabs
-    val charts = if (state.jm) ranks + ("rankAll" to "总榜") else ranks
+    val tabs = if (state.source == ComicSource.JM) jmTabs else copyTabs
+    val charts = if (state.source == ComicSource.JM) ranks + ("rankAll" to "总榜") else ranks
     val sub = when {
         charts.any { it.first == state.section } -> charts
-        !state.jm && updates.any { it.first == state.section } -> updates
+        state.source == ComicSource.COPY && updates.any { it.first == state.section } -> updates
         else -> emptyList()
     }
     val primary = sub.firstOrNull()?.first ?: state.section
@@ -100,11 +102,11 @@ fun DiscoverScreen(
                 bottomContent = {
                     Column {
                     AppTextTabs(
-                        labels = listOf("拷贝漫画", "JM漫画"),
-                        selectedIndex = if (state.jm) 1 else 0,
+                        labels = sources.map { it.label },
+                        selectedIndex = sources.indexOf(state.source).coerceAtLeast(0),
                         onSelect = { index ->
-                            if ((index == 1) != state.jm) scope.launch {
-                                prefs.setComicSource(if (index == 1) "jm" else AppPrefs.COMIC_SOURCE_COPY)
+                            if (sources[index] != state.source) scope.launch {
+                                prefs.setComicSource(sources[index])
                             }
                         },
                         modifier = Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
@@ -135,7 +137,7 @@ fun DiscoverScreen(
                 .padding(padding.horizontalOnly())
                 .pageScroll(),
         ) {
-            key(state.jm, state.section) {
+            key(state.source, state.section) {
                 val grid = rememberLazyGridState()
                 val category = state.section == "category"
                 val dirty = category && state.draft != state.applied
@@ -205,7 +207,7 @@ fun DiscoverScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterHeader(state: DiscoverUiState, vm: DiscoverViewModel) {
-    val groups = if (state.jm) listOf("类型" to state.categories) else listOf(
+    val groups = if (state.source == ComicSource.JM) listOf("类型" to state.categories) else listOf(
         "地区" to state.categories.filter { it.top && it.pathWord != "finish" },
         "题材" to state.categories.filterNot { it.top },
         "状态" to state.categories.filter { it.pathWord == "finish" },

@@ -228,6 +228,7 @@ fun SpinnerSettingRow(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     enablePopupBackdrop: Boolean = true,
+    checkedIds: Set<String>? = null,
     valuePreview: (@Composable () -> Unit)? = null,
 ) {
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -244,7 +245,8 @@ fun SpinnerSettingRow(
         pressed || focused || expanded -> cardAccentColor(scheme.primary, settingsCardColor())
         else -> scheme.onSurfaceVariantActions
     }
-    val current = options.firstOrNull { it.id == selectedId }
+    val currentLabel = if (checkedIds == null) options.firstOrNull { it.id == selectedId }?.label
+        else "已选 ${checkedIds.size} 项"
     val chrome = if (position != null) Modifier else Modifier.standaloneRowCard()
     BasicComponent(
         modifier = chrome.clickable(
@@ -265,9 +267,9 @@ fun SpinnerSettingRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (valuePreview != null) valuePreview()
-                if (current != null && current.label.isNotBlank()) {
+                if (!currentLabel.isNullOrBlank()) {
                     Text(
-                        current.label,
+                        currentLabel,
                         modifier = Modifier
                             .padding(end = Dimens.gapS)
                             .weight(1f, fill = false),
@@ -283,11 +285,13 @@ fun SpinnerSettingRow(
             if (options.isNotEmpty()) {
                 GlassDropdownPopup(
                     show = expanded,
+                    multiSelect = checkedIds != null,
                     items = options.map { opt ->
                         DropdownItem(
                             text = opt.label,
                             summary = opt.subtitle?.takeIf { it.isNotBlank() },
-                            selected = opt.id == selectedId,
+                            selected = checkedIds?.contains(opt.id) ?: (opt.id == selectedId),
+                            enabled = opt.enabled && !(checkedIds?.size == 1 && opt.id in checkedIds),
                             onClick = { currentOnSelect(opt) },
                         )
                     },
@@ -304,6 +308,7 @@ data class PickerOption(
     val id: String,
     val label: String,
     val subtitle: String? = null,
+    val enabled: Boolean = true,
 )
 @Composable
 private fun RowValue(text: String) {

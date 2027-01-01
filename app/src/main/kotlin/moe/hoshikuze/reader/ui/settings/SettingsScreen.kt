@@ -1,4 +1,5 @@
 package moe.hoshikuze.reader.ui.settings
+import moe.hoshikuze.reader.data.comic.ComicSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -86,7 +87,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val config = appPrefs.themeState.collectAsStateWithLifecycle().value ?: ThemeConfig()
     val predictiveBack = appPrefs.predictiveBackState.collectAsStateWithLifecycle().value ?: false
-    val comicSource = appPrefs.comicSourceState.collectAsStateWithLifecycle().value ?: AppPrefs.COMIC_SOURCE_COPY
+    val sources = appPrefs.enabledSourcesState.collectAsStateWithLifecycle().value
     var lineHosts by remember { mutableStateOf(repo.apiHostsState()) }
     var currentHost by remember { mutableStateOf(repo.currentHost()) }
     var manualHost by remember { mutableStateOf(repo.manualHost()) }
@@ -209,10 +210,12 @@ fun SettingsScreen(
                 SettingGroup {
                     SpinnerSettingRow(
                         title = "书源选择",
-                        subtitle = "拷贝漫画和 JM 支持原生阅读，其他书源仅供预览",
+                        subtitle = "勾选发现页显示的书源，至少保留一个",
                         options = COMIC_SOURCE_OPTIONS,
-                        selectedId = comicSource,
-                        onSelect = { option -> scope.launch { appPrefs.setComicSource(option.id) } },
+                        selectedId = null,
+                        checkedIds = sources.orEmpty().map { it.id }.toSet(),
+                        enabled = sources != null,
+                        onSelect = { option -> scope.launch { appPrefs.toggleComicSource(ComicSource.fromId(option.id)) } },
                         position = SettingGroupPosition.First,
                     )
                     SpinnerSettingRow(
@@ -279,10 +282,8 @@ fun SettingsScreen(
 }
 private const val LINE_AUTO = "__auto__"
 private const val LINE_CUSTOM = "__custom__"
-private val COMIC_SOURCE_OPTIONS = listOf(
-    PickerOption(id = AppPrefs.COMIC_SOURCE_COPY, label = "拷贝漫画"),
-    PickerOption(id = "jm", label = "JMComics"),
-    PickerOption(id = "light_novel", label = "轻小说文库"),
+private val COMIC_SOURCE_OPTIONS = ComicSource.entries.map { PickerOption(id = it.id, label = it.settingsLabel) } + listOf(
+    PickerOption(id = "light_novel", label = "轻小说文库", subtitle = "仅预览", enabled = false),
 )
 @Composable
 private fun ThemePresetValue(label: String, color: Color) {

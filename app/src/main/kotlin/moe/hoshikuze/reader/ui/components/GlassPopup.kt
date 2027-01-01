@@ -1,4 +1,14 @@
 package moe.hoshikuze.reader.ui.components
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
@@ -72,6 +82,7 @@ internal fun GlassDropdownPopup(
     anchor: GlassPopupAnchor? = null,
     anchorContent: (@Composable () -> Unit)? = null,
     icons: List<ImageVector?> = emptyList(),
+    multiSelect: Boolean = false,
     onDismissFinished: () -> Unit = {},
 ) {
     val mounted = remember { mutableStateOf(false) }
@@ -116,7 +127,29 @@ internal fun GlassDropdownPopup(
                 .verticalScroll(rememberScrollState()),
         ) {
             latestItems.forEachIndexed { index, item ->
-                GlassPopupItem(
+                if (multiSelect) {
+                    Row(
+                        Modifier.width(208.dp).heightIn(min = 48.dp)
+                            .toggleable(item.selected, enabled = item.enabled, role = Role.Checkbox) {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                item.onClick?.invoke()
+                            }.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val colors = MiuixTheme.colorScheme
+                        val available = item.enabled || item.selected
+                        Column(Modifier.weight(1f).padding(end = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                            Text(
+                                item.text,
+                                color = if (available) colors.onSurface else colors.onSurfaceVariantSummary,
+                            )
+                            item.summary?.let {
+                                Text(it, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                            }
+                        }
+                        Checkbox(state = ToggleableState(item.selected), onClick = null, enabled = available)
+                    }
+                } else GlassPopupItem(
                     text = item.text,
                     icon = latestIcons.getOrNull(index),
                     summary = item.summary,

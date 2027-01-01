@@ -1,4 +1,5 @@
 package moe.hoshikuze.reader.ui.search
+import moe.hoshikuze.reader.data.comic.ComicSource
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -31,7 +32,7 @@ data class SearchUiState(
     val history: List<String> = emptyList(),
 )
 data class ComicSearchState(
-    val jm: Boolean = false,
+    val source: ComicSource = ComicSource.COPY,
     val keyword: String = "",
     val comics: List<ComicCard> = emptyList(),
     val loading: Boolean = false,
@@ -80,7 +81,7 @@ class SearchViewModel(
         }
     }
     val preferredSource = appPrefs.comicSourceState
-    private val results = mutableMapOf<Boolean, ComicSearchState>()
+    private val results = mutableMapOf<ComicSource, ComicSearchState>()
     private var comicJob: kotlinx.coroutines.Job? = null
     fun setQuery(q: String) {
         if (q == query) return
@@ -90,22 +91,22 @@ class SearchViewModel(
         results.clear()
         _comicSearch.value = ComicSearchState()
     }
-    fun selectSource(useJm: Boolean?) {
+    fun selectSource(source: ComicSource?) {
         comicJob?.cancel()
         val keyword = normalizeSearchMatch(query)
-        if (keyword.isEmpty() || useJm == null) return
-        results[useJm]?.let {
+        if (keyword.isEmpty() || source == null) return
+        results[source]?.let {
             _comicSearch.value = it
             return
         }
-        _comicSearch.value = ComicSearchState(jm = useJm, keyword = keyword, loading = true)
+        _comicSearch.value = ComicSearchState(source = source, keyword = keyword, loading = true)
         comicJob = viewModelScope.launch {
             delay(320L)
-            val result = comicRepo.search(keyword, useJm)
+            val result = comicRepo.search(keyword, source)
             if (isActive) {
                 _comicSearch.value = result.fold(
-                    onSuccess = { ComicSearchState(jm = useJm, keyword = keyword, comics = it).also { value -> results[useJm] = value } },
-                    onFailure = { ComicSearchState(jm = useJm, keyword = keyword, error = it.message ?: "搜索失败") },
+                    onSuccess = { ComicSearchState(source = source, keyword = keyword, comics = it).also { value -> results[source] = value } },
+                    onFailure = { ComicSearchState(source = source, keyword = keyword, error = it.message ?: "搜索失败") },
                 )
             }
         }

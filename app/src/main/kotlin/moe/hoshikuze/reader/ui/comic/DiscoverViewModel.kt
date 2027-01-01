@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.*
 import moe.hoshikuze.reader.data.comic.*
 
 data class DiscoverUiState(
-    val jm: Boolean = false,
+    val source: ComicSource = ComicSource.COPY,
     val section: String = "rec",
     val comics: List<ComicCard> = emptyList(),
     val loading: Boolean = true,
@@ -27,18 +27,18 @@ private data class Feed(val branches: List<Branch>, val visible: List<ComicCard>
 class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
     private val _state = MutableStateFlow(DiscoverUiState())
     val state = _state.asStateFlow()
-    private val snapshots = mutableMapOf<Boolean,DiscoverUiState>()
-    private val feeds = mutableMapOf<Pair<Boolean,String>,Feed>()
+    private val snapshots = mutableMapOf<ComicSource,DiscoverUiState>()
+    private val feeds = mutableMapOf<Pair<ComicSource,String>,Feed>()
     private var job: Job? = null
     private var tags: Job? = null
     init {
         viewModelScope.launch {
-            repo.source.map { it == "jm" }.distinctUntilChanged().collect { jm ->
+            repo.source.distinctUntilChanged().collect { source ->
                 job?.cancel()
                 tags?.cancel()
                 val old = state.value
-                if (old.jm != jm) snapshots[old.jm] = old
-                _state.value = snapshots[jm] ?: DiscoverUiState(jm = jm)
+                if (old.source != source) snapshots[old.source] = old
+                _state.value = snapshots[source] ?: DiscoverUiState(source = source)
                 select(state.value.section)
                 loadCategories()
             }
@@ -47,7 +47,7 @@ class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
     private fun loadCategories() {
         tags?.cancel()
         tags = viewModelScope.launch {
-            val list = repo.categories()
+            val list = repo.categories(state.value.source)
             ensureActive()
             _state.value = state.value.copy(categories = list.getOrDefault(state.value.categories),
                 categoryError = list.isFailure)
@@ -67,7 +67,7 @@ class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
         val category = section == "category"
         if (category && s.categoryError) loadCategories()
         val applied = if (category && refresh) s.draft else s.applied
-        val key = s.jm to section
+        val key = s.source to section
         if (refresh) feeds.remove(key)
         val cached = feeds[key]
         val start = cached == null && (!category || applied != null)
@@ -100,7 +100,7 @@ class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
         for (i in batch) {
             ensureActive()
             val branch = next[i]
-            val page = repo.discoverPage(s.jm,s.section,branch.top,branch.theme,branch.page).getOrThrow()
+            val page = repo.discoverPage(s.source,s.section,branch.top,branch.theme,branch.page).getOrThrow()
             val cards = (branch.cards + page.comics).distinctBy { it.id }
             next[i] = branch.copy(cards = cards, page = branch.page+1,
                 done = cards.size == branch.cards.size || branch.page*21 >= page.total)
@@ -115,11 +115,11 @@ class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
     }
     private fun request(append: Boolean) {
         val s = state.value
-        val key = s.jm to s.section
+        val key = s.source to s.section
         job = viewModelScope.launch {
             try {
                 val paged = s.section.startsWith("rank") || s.section == "category" ||
-                    s.section == "finish" || (s.jm && s.section == "new")
+                    s.section == "finish" || (s.source == ComicSource.JM && s.section == "new")
                 val feed = if (paged) {
                     val old = feeds[key] ?: Feed(branches(s))
                     advance(s,old)

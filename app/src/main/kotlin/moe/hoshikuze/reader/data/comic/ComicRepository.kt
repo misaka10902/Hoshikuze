@@ -66,7 +66,6 @@ data class ComicCategoryPage(
 )
 class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.prefs.AppPrefs) {
     val source = prefs.comicSource
-    private suspend fun jm() = source.first() == "jm"
     private val chapterCache = mutableMapOf<String, ComicChapterImages>()
     private suspend fun <T> call(block: suspend () -> T): Result<T> = withContext(Dispatchers.Default) {
         try {
@@ -124,8 +123,11 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
     }
     private fun parseCardArray(root: JsonObject?, key: String): List<ComicCard> =
         root?.arr(key)?.mapNotNull { parseWrappedCard(it as? JsonObject) }.orEmpty()
-    suspend fun discoverPage(jm: Boolean, section: String, top: String, theme: String, page: Int): Result<ComicCategoryPage> = call {
-        if (jm) return@call JmSource.browse(section, theme.removePrefix("jm-cat-"), page)
+    suspend fun discoverPage(source: ComicSource, section: String, top: String, theme: String, page: Int): Result<ComicCategoryPage> = call {
+        when (source) {
+            ComicSource.JM -> return@call JmSource.browse(section, theme.removePrefix("jm-cat-"), page)
+            ComicSource.COPY -> Unit
+        }
         val rank = section.startsWith("rank")
         val offset = (page - 1) * 21
         val params = buildMap {
@@ -146,7 +148,10 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
         ComicCategoryPage(cards, if (data.arr("list")?.size == 21) data.int("total") ?: (offset+22) else offset+cards.size)
     }
     suspend fun homeSections(section: String = "rec"): Result<List<ComicHomeSection>> = call {
-        if (jm()) return@call JmSource.home(section)
+        when (source.first()) {
+            ComicSource.JM -> return@call JmSource.home(section)
+            ComicSource.COPY -> Unit
+        }
         val results = client.api("GET", "/api/v3/h5/homeIndex").obj() ?: JsonObject(emptyMap())
         buildList {
             (results.obj("recComics")?.arr("list") ?: results.arr("recComics"))?.let { addSection("rec", "推荐", it) }
@@ -162,8 +167,11 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
         val cards = arr.mapNotNull { parseWrappedCard(it as? JsonObject) }
         if (cards.isNotEmpty()) add(ComicHomeSection(id, title, cards))
     }
-    suspend fun categories(): Result<List<ComicCategory>> = call {
-        if (jm()) return@call JmSource.categories
+    suspend fun categories(source: ComicSource): Result<List<ComicCategory>> = call {
+        when (source) {
+            ComicSource.JM -> return@call JmSource.categories
+            ComicSource.COPY -> Unit
+        }
         val results = client.api(
             "GET",
             "/api/v3/h5/filter/comic/tags",
@@ -221,8 +229,11 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
         val comics = parseCards(root)
         ComicCategoryPage(comics, root?.int("total") ?: comics.size)
     }
-    suspend fun search(query: String, useJm: Boolean, page: Int = 1): Result<List<ComicCard>> = call {
-        if (useJm) return@call JmSource.search(query, page).comics
+    suspend fun search(query: String, source: ComicSource, page: Int = 1): Result<List<ComicCard>> = call {
+        when (source) {
+            ComicSource.JM -> return@call JmSource.search(query, page).comics
+            ComicSource.COPY -> Unit
+        }
         val offset = (page.coerceAtLeast(1) - 1) * 21
         val root = client.api(
             "GET",

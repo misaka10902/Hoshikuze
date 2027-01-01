@@ -1,4 +1,6 @@
 package moe.hoshikuze.reader.data.prefs
+import moe.hoshikuze.reader.data.comic.ComicSource
+import moe.hoshikuze.reader.data.comic.SourceSelection
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import android.content.Context
@@ -7,6 +9,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import moe.hoshikuze.reader.ui.bookshelf.BookshelfLayout
@@ -38,6 +41,7 @@ class AppPrefs(private val context: Context) {
         val HIDDEN_REQUIRE_AUTH = booleanPreferencesKey("hidden_require_auth")
         val PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
         val SEARCH_HISTORY = stringPreferencesKey("search_history")
+        val ENABLED_SOURCES = stringSetPreferencesKey("enabled_comic_sources")
         val COMIC_SOURCE = stringPreferencesKey("comic_source")
         val DEVICE_ID = stringPreferencesKey("local_device_id")
         val UPDATED_AT = longPreferencesKey("settings_updated_at")
@@ -102,11 +106,22 @@ class AppPrefs(private val context: Context) {
     suspend fun setPredictiveBack(on: Boolean) {
         editTouched { it[Keys.PREDICTIVE_BACK] = on }
     }
-    val comicSource: Flow<String> = context.appDataStore.data.map { p ->
-        p[Keys.COMIC_SOURCE] ?: COMIC_SOURCE_COPY
+    private fun selection(p: Preferences) =
+        SourceSelection.restore(p[Keys.ENABLED_SOURCES], p[Keys.COMIC_SOURCE])
+    private val sourceSelection = context.appDataStore.data.map(::selection).distinctUntilChanged()
+    val enabledSourcesState = sourceSelection.map { it.enabled }.warm()
+    val comicSource = sourceSelection.map { it.active }
+    suspend fun setComicSource(source: ComicSource) {
+        editTouched { p ->
+            if (source in selection(p).enabled) p[Keys.COMIC_SOURCE] = source.id
+        }
     }
-    suspend fun setComicSource(source: String) {
-        editTouched { it[Keys.COMIC_SOURCE] = source }
+    suspend fun toggleComicSource(source: ComicSource) {
+        editTouched { p ->
+            val next = selection(p).toggle(source)
+            p[Keys.ENABLED_SOURCES] = next.enabled.map { it.id }.toSet()
+            p[Keys.COMIC_SOURCE] = next.active.id
+        }
     }
     suspend fun localDeviceId(): String {
         val existing = context.appDataStore.data.first()[Keys.DEVICE_ID]
@@ -129,10 +144,9 @@ class AppPrefs(private val context: Context) {
     private fun <T> Flow<T>.warm(): StateFlow<T?> = stateIn(scope, SharingStarted.Eagerly, null)
     val bookshelfLayoutState: StateFlow<BookshelfLayout?> = bookshelfLayout.warm()
     val predictiveBackState: StateFlow<Boolean?> = predictiveBack.warm()
-    val comicSourceState: StateFlow<String?> = comicSource.warm()
+    val comicSourceState: StateFlow<ComicSource?> = comicSource.warm()
     companion object {
         const val SEARCH_HISTORY_MAX = 20
-        const val COMIC_SOURCE_COPY = "copy"
     }
 }
 private fun decodeSearchHistory(raw: String?): List<String> =

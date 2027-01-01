@@ -1,4 +1,5 @@
 package moe.hoshikuze.reader.ui.search
+import moe.hoshikuze.reader.data.comic.ComicSource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
@@ -73,11 +74,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
 import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-private enum class SearchTab(val label: String) {
-    COMIC("拷贝"),
-    JM("JM"),
-    LOCAL("本地"),
-}
+private val searchTabs = ComicSource.entries.map { it.id } + "local"
 @Composable
 fun SearchScreen(
     expanded: Boolean,
@@ -92,10 +89,12 @@ fun SearchScreen(
     CollectMessages(viewModel.messages)
     var confirmClearHistory by remember { mutableStateOf(false) }
     val source by viewModel.preferredSource.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf<Int?>(null) }
-    val tab = selected ?: if (source == "jm") SearchTab.JM.ordinal else SearchTab.COMIC.ordinal
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeId = selected ?: source?.id ?: ComicSource.COPY.id
+    val tab = searchTabs.indexOf(activeId).coerceAtLeast(0)
+    val activeSource = ComicSource.entries.getOrNull(tab)
     val historyListState = rememberLazyListState()
-    val grids = listOf(rememberLazyGridState(), rememberLazyGridState(), rememberLazyGridState())
+    val grids = searchTabs.map { id -> androidx.compose.runtime.key(id) { rememberLazyGridState() } }
     val gridState = grids[tab]
     val density = LocalDensity.current
     val topInsets = WindowInsets.statusBars
@@ -119,11 +118,7 @@ fun SearchScreen(
     var previousKeyword by rememberSaveable { mutableStateOf(keyword) }
     LaunchedEffect(state.query, tab, expanded) {
         if (!expanded) return@LaunchedEffect
-        viewModel.selectSource(when (SearchTab.entries[tab]) {
-            SearchTab.COMIC -> false
-            SearchTab.JM -> true
-            SearchTab.LOCAL -> null
-        })
+        viewModel.selectSource(activeSource)
         if (previousKeyword != keyword) {
             previousKeyword = keyword
             grids.forEach { it.requestScrollToItem(0) }
@@ -196,9 +191,9 @@ fun SearchScreen(
                 }
             } else {
                 val books = shelfResults?.takeIf { it.keyword == keyword }?.books.orEmpty()
-                val comics = comicResults.takeIf { it.keyword == keyword && it.jm == (tab == SearchTab.JM.ordinal) }
-                when (SearchTab.entries[tab]) {
-                    SearchTab.LOCAL -> {
+                val comics = comicResults.takeIf { it.keyword == keyword && it.source == activeSource }
+                when (activeSource) {
+                    null -> {
                         if (books.isEmpty()) {
                             EmptyState(
                                 EmptyStateKind.SearchNotFound,
@@ -220,7 +215,7 @@ fun SearchScreen(
                             }
                         }
                     }
-                    SearchTab.COMIC, SearchTab.JM -> when {
+                    else -> when {
                         comics == null || (comics.loading && comics.comics.isEmpty()) -> Box(
                             Modifier.fillMaxSize().padding(top = resultTop),
                             contentAlignment = Alignment.Center,
@@ -254,9 +249,9 @@ fun SearchScreen(
                         .zIndex(2f),
                 ) {
                     AppTextTabs(
-                        labels = SearchTab.entries.map { it.label },
+                        labels = ComicSource.entries.map { it.shortLabel } + "本地",
                         selectedIndex = tab,
-                        onSelect = { selected = it },
+                        onSelect = { selected = searchTabs[it] },
                         modifier = Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
                         fillWidth = true,
                     )

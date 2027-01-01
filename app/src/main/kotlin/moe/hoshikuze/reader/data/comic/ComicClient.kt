@@ -127,6 +127,7 @@ class ComicClient(context: Context) {
     private val prefs = context.getSharedPreferences("copy_source_state", Context.MODE_PRIVATE)
     private val rateMutex = Mutex()
     private var lastRequestAt = 0L
+    @Volatile private var pauseUntil = 0L
     private val hostLock = Any()
     private val badUntil = mutableMapOf<String, Long>()
     private val deviceId: String = prefs.getString(KEY_DEVICE, null)?.takeIf { it.isNotBlank() } ?: generateDeviceId().also {
@@ -214,8 +215,12 @@ class ComicClient(context: Context) {
                 return@withContext result
             } catch (error: CopyMangaException) {
                 lastError = error
-                if (error.riskControlled || error.code >= 500) {
-                    markHostBad(host, if (error.riskControlled) 10 * 60_000L else 60_000L)
+                if (error.riskControlled || error.code == 429 || error.code == 403) {
+                    if (pauseUntil <= System.currentTimeMillis()) pauseUntil = System.currentTimeMillis() + 60000L
+                    throw error
+                }
+                if (error.code >= 500) {
+                    markHostBad(host, 60_000L)
                     if (index == candidates.lastIndex) throw error
                 } else throw error
             } catch (error: CancellationException) {
@@ -260,10 +265,16 @@ class ComicClient(context: Context) {
         val request = builder.build()
         val response = withContext(Dispatchers.IO) {
             rateMutex.withLock {
-                val wait = MinRequestIntervalMillis - (System.currentTimeMillis() - lastRequestAt)
+                if (System.currentTimeMillis() < pauseUntil) throw CopyMangaException(429,"请求已暂停，请稍后重试")
+                val interval = if (path in setOf("/api/v3/comics","/api/v3/ranks")) 1000L else MinRequestIntervalMillis
+                val wait = interval - (System.currentTimeMillis() - lastRequestAt)
                 if (wait > 0) delay(wait)
                 lastRequestAt = System.currentTimeMillis()
-                httpClient.newCall(request).execute()
+                httpClient.newCall(request).execute().also { response ->
+                    if (response.code == 429 || response.code == 403) {
+                        pauseUntil = retryDeadline(response.header("Retry-After"))
+                    }
+                }
             }
         }
         return response.use {

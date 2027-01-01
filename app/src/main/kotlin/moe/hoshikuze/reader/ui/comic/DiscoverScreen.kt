@@ -1,10 +1,4 @@
 package moe.hoshikuze.reader.ui.comic
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,33 +13,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import moe.hoshikuze.reader.data.prefs.AppPrefs
-import moe.hoshikuze.reader.ui.components.GlassDropdownPopup
 import org.koin.compose.koinInject
-import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -55,16 +42,11 @@ import moe.hoshikuze.reader.data.comic.ComicCard
 import moe.hoshikuze.reader.data.comic.ComicCategory
 import moe.hoshikuze.reader.data.comic.CopyMangaImageHeaders
 import moe.hoshikuze.reader.ui.bookshelf.ShelfGridCells
-import moe.hoshikuze.reader.ui.components.AppIcons
 import moe.hoshikuze.reader.ui.components.AppScaffold
 import moe.hoshikuze.reader.ui.components.AppTextTabs
 import moe.hoshikuze.reader.ui.components.AppTopBar
 import moe.hoshikuze.reader.ui.components.BookCover
 import moe.hoshikuze.reader.ui.components.Dimens
-import moe.hoshikuze.reader.ui.components.EmptyState
-import moe.hoshikuze.reader.ui.components.EmptyStateKind
-import moe.hoshikuze.reader.ui.components.emptyStateForError
-import moe.hoshikuze.reader.ui.components.LoadingState
 import moe.hoshikuze.reader.ui.components.horizontalOnly
 import moe.hoshikuze.reader.ui.components.pageScroll
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
@@ -82,33 +64,6 @@ private val copyTabs = listOf("rec" to "推荐", "hot" to "更新", "rankDay" to
 private val jmTabs = listOf("rec" to "推荐", "new" to "最新", "rankDay" to "排行", "weekly" to "每周", "category" to "分类")
 
 @Composable
-private fun SourceMenu(jm: Boolean) {
-    val prefs = koinInject<AppPrefs>()
-    val scope = rememberCoroutineScope()
-    val anchor = rememberGlassPopupAnchor()
-    val haptic = LocalHapticFeedback.current
-    var open by remember { mutableStateOf(false) }
-    val color = if (open) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
-    Box(contentAlignment = Alignment.CenterEnd) {
-        Row(
-            Modifier.height(44.dp).clickable(role = Role.DropdownList) {
-                open = true
-                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-            }.padding(horizontal = Dimens.gapS).glassPopupAnchorValue(anchor),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(if (jm) "JM漫画" else "拷贝漫画", modifier = Modifier.padding(end = Dimens.gapS),
-                style = MiuixTheme.textStyles.body2, color = color, maxLines = 1)
-            DropdownArrowEndAction(actionColor = color)
-        }
-        GlassDropdownPopup(show = open, anchor = anchor, onDismissRequest = { open = false },
-            items = listOf(AppPrefs.COMIC_SOURCE_COPY to "拷贝漫画", "jm" to "JM漫画").map { (id, title) ->
-                DropdownItem(text = title, selected = (id == "jm") == jm,
-                    onClick = { scope.launch { prefs.setComicSource(id) } })
-            })
-    }
-}
-@Composable
 fun DiscoverScreen(
     onOpenComic: (String) -> Unit,
     onOpenCategory: (ComicCategory) -> Unit,
@@ -118,9 +73,13 @@ fun DiscoverScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pageColor = settingsPageColor()
     val topBarScroll = rememberAppTopBarScroll()
+    val prefs = koinInject<AppPrefs>()
+    val scope = rememberCoroutineScope()
+    val holder = rememberSaveableStateHolder()
     val tabs = if (state.jm) jmTabs else copyTabs
+    val charts = if (state.jm) ranks + ("rankAll" to "总榜") else ranks
     val sub = when {
-        ranks.any { it.first == state.section } -> ranks
+        charts.any { it.first == state.section } -> charts
         !state.jm && updates.any { it.first == state.section } -> updates
         else -> emptyList()
     }
@@ -139,14 +98,24 @@ fun DiscoverScreen(
                 title = "发现",
                 scrollBehavior = topBarScroll,
                 containerColor = pageColor,
-                actions = { SourceMenu(state.jm) },
                 bottomContent = {
                     Column {
+                    AppTextTabs(
+                        labels = listOf("拷贝漫画", "JM漫画"),
+                        selectedIndex = if (state.jm) 1 else 0,
+                        onSelect = { index ->
+                            if ((index == 1) != state.jm) scope.launch {
+                                prefs.setComicSource(if (index == 1) "jm" else AppPrefs.COMIC_SOURCE_COPY)
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
+                        fillWidth = true,
+                    )
                     AppTextTabs(
                         labels = tabs.map { it.second },
                         selectedIndex = tab,
                         onSelect = { if (it != tab) viewModel.select(tabs[it].first) },
-                        modifier = Modifier.padding(horizontal = Dimens.gapM, vertical = Dimens.gapS),
+                        modifier = Modifier.padding(start = Dimens.gapM, end = Dimens.gapM, bottom = Dimens.gapS),
                         fillWidth = true,
                     )
                     if (sub.isNotEmpty()) AppTextTabs(
@@ -167,100 +136,97 @@ fun DiscoverScreen(
                 .padding(padding.horizontalOnly())
                 .pageScroll(),
         ) {
-            AnimatedContent(
-                targetState = state.jm to state.section,
-                transitionSpec = {
-                    ContentTransform(
-                        targetContentEnter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
-                        initialContentExit = fadeOut(tween(160, easing = FastOutSlowInEasing)),
-                        sizeTransform = null,
-                    )
-                },
-                label = "discoverTabFade",
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                if (page.second != "category") {
-                    val gridState = rememberLazyGridState()
-                    PullToRefresh(
-                        isRefreshing = pullRefreshing && state.loading,
-                        onRefresh = {
-                            pullRefreshing = true
-                            viewModel.load()
-                        },
-                        pullToRefreshState = rememberPullToRefreshState(),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = padding.calculateTopPadding()),
-                        refreshTexts = listOf("下拉刷新", "松手刷新", "正在刷新", "刷新成功"),
-                    ) {
-                        RecommendGrid(state, padding, gridState, onOpenComic)
+            holder.SaveableStateProvider("${state.jm}-${state.section}") {
+                val grid = rememberLazyGridState()
+                val category = state.section == "category"
+                val dirty = category && state.draft != state.applied
+                LaunchedEffect(state.more, state.paging, state.auto, dirty, state.comics.size) {
+                    if (state.more && !state.paging && state.auto && !dirty) {
+                        snapshotFlow { grid.layoutInfo }.collect { info ->
+                            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                            if (last >= 0 && last >= info.totalItemsCount - 4) viewModel.more()
+                        }
                     }
-                } else {
-                    CategoryList(state, padding, onOpenCategory)
+                }
+                PullToRefresh(
+                    isRefreshing = pullRefreshing && state.loading,
+                    onRefresh = {
+                        pullRefreshing = true
+                        grid.requestScrollToItem(0)
+                        viewModel.load()
+                    },
+                    pullToRefreshState = rememberPullToRefreshState(),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding()),
+                    refreshTexts = listOf("下拉刷新", "松手刷新", "正在刷新", "刷新完成"),
+                ) {
+                    LazyVerticalGrid(
+                        columns = ShelfGridCells, state = grid,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = Dimens.gapM, end = Dimens.gapM,
+                            top = padding.calculateTopPadding() + Dimens.gapM,
+                            bottom = padding.calculateBottomPadding() + Dimens.gapXL,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
+                        overscrollEffect = null,
+                    ) {
+                        if (category) item(key = "filter-header", span = { GridItemSpan(maxLineSpan) }) {
+                            FilterHeader(state, viewModel)
+                        }
+                        items(state.comics, key = { it.id }) { comic ->
+                            ComicGridCell(comic, onClick = { onOpenComic(comic.id) })
+                        }
+                        item(key = "filter-footer", span = { GridItemSpan(maxLineSpan) }) {
+                            val message = when {
+                                state.loading || state.paging -> "正在加载…"
+                                dirty -> ""
+                                state.error != null -> "加载失败，稍后点击重试"
+                                state.more && state.comics.isEmpty() -> "当前批次没有匹配，点击继续查找"
+                                state.more -> "加载更多"
+                                state.comics.isEmpty() -> "暂无匹配结果"
+                                else -> ""
+                            }
+                            if (message.isNotEmpty()) Box(
+                                Modifier.fillMaxWidth().clickable(enabled = !state.paging && !state.loading &&
+                                    (state.more || state.error != null)) {
+                                    if (state.more) viewModel.more() else viewModel.load()
+                                }.padding(16.dp), contentAlignment = Alignment.Center,
+                            ) { Text(message, style = MiuixTheme.textStyles.body2) }
+                        }
+                    }
                 }
             }
         }
     }
 }
-@Composable
-private fun RecommendGrid(
-    state: DiscoverUiState,
-    padding: PaddingValues,
-    gridState: LazyGridState,
-    onOpenComic: (String) -> Unit,
-) {
-    when {
-        state.loading && state.comics.isEmpty() -> LoadingState(Modifier.padding(padding))
-        state.comics.isEmpty() -> EmptyState(
-            emptyStateForError(state.error, EmptyStateKind.NoContent),
-            modifier = Modifier.padding(padding),
-        )
-        else -> LazyVerticalGrid(
-            columns = ShelfGridCells,
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = Dimens.gapM,
-                end = Dimens.gapM,
-                top = padding.calculateTopPadding() + Dimens.gapM,
-                bottom = padding.calculateBottomPadding() + Dimens.gapXL,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
-            verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
-            overscrollEffect = null,
-        ) {
-            items(state.comics, key = { it.id }) { comic ->
-                ComicGridCell(comic, onClick = { onOpenComic(comic.id) })
-            }
-        }
-    }
-}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryList(
-    state: DiscoverUiState,
-    padding: PaddingValues,
-    onOpenCategory: (ComicCategory) -> Unit,
-) {
-    when {
-        state.categoriesLoading && state.categories.isEmpty() -> LoadingState(Modifier.padding(padding))
-        state.categories.isEmpty() -> EmptyState(
-            emptyStateForError(state.categoriesError, EmptyStateKind.NoCategories),
-            modifier = Modifier.padding(padding),
-        )
-        else -> FlowRow(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = Dimens.gapM,
-                    end = Dimens.gapM,
-                    top = padding.calculateTopPadding() + Dimens.gapM,
-                    bottom = padding.calculateBottomPadding() + Dimens.gapXL,
-                ),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
-        ) {
-            state.categories.forEach { category ->
-                CategoryCapsule(category.name, onClick = { onOpenCategory(category) })
+private fun FilterHeader(state: DiscoverUiState, vm: DiscoverViewModel) {
+    val groups = if (state.jm) listOf("类型" to state.categories) else listOf(
+        "地区" to state.categories.filter { it.top && it.pathWord != "finish" },
+        "题材" to state.categories.filterNot { it.top },
+        "状态" to state.categories.filter { it.pathWord == "finish" },
+    )
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (state.draft != state.applied) "下拉刷新应用筛选" else "已应用筛选",
+                style = MiuixTheme.textStyles.body2)
+            Text("重置", Modifier.clickable { vm.toggle("") }.padding(10.dp),
+                color = MiuixTheme.colorScheme.primary)
+        }
+        if (state.categoryError) Text("分类加载失败，点击重试", Modifier.clickable { vm.select("category") })
+        groups.forEach { (label, entries) ->
+            if (entries.isNotEmpty()) {
+                Text(label, style = MiuixTheme.textStyles.body2, modifier = Modifier.padding(vertical = 4.dp))
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entries.forEach { c ->
+                        CategoryCapsule(c.name, c.pathWord in state.draft) { vm.toggle(c.pathWord) }
+                    }
+                }
             }
         }
     }
@@ -268,11 +234,13 @@ private fun CategoryList(
 @Composable
 private fun CategoryCapsule(
     name: String,
+    checked: Boolean,
     onClick: () -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
     Box(
         Modifier
+            .semantics { selected = checked }
             .defaultMinSize(minHeight = Dimens.touchTarget)
             .sinkOnPress(press)
             .clickable(
@@ -286,14 +254,14 @@ private fun CategoryCapsule(
         Box(
             Modifier
                 .heightIn(min = Dimens.chipHeight)
-                .squircleSurface(MiuixTheme.colorScheme.secondaryVariant, Dimens.chipHeight / 2)
+                .squircleSurface(if (checked) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.secondaryVariant, Dimens.chipHeight / 2)
                 .padding(horizontal = Dimens.gapM, vertical = Dimens.gapXS),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 name,
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSecondaryVariant,
+                color = if (checked) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSecondaryVariant,
                 maxLines = 1,
             )
         }

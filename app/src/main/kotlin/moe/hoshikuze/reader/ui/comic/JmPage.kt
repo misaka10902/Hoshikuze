@@ -22,10 +22,17 @@ import top.yukonga.miuix.kmp.basic.Text
 // Keep the verification and its original navigation in a single browser session.
 internal object JmSession {
     private val gate = Mutex()
+    @Volatile private var pauseUntil = 0L
+    private var nextList = 0L
     private val queue = kotlinx.coroutines.channels.Channel<Request>()
     class Request(val path: String, val result: CompletableDeferred<JSONObject>)
     suspend fun read(path: String): JSONObject = gate.withLock {
         require(path.startsWith("/") && !path.startsWith("//"))
+        if (System.currentTimeMillis() < pauseUntil) error("JM 请求已暂停，请稍后重试")
+        if (path.startsWith("/albums")) {
+            delay((nextList - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            nextList = android.os.SystemClock.elapsedRealtime() + 1000L
+        }
         val reply = CompletableDeferred<JSONObject>()
         try {
             withTimeoutOrNull(180000) {
@@ -62,6 +69,12 @@ internal object JmSession {
                             if (r.isForMainFrame) failure = "JM 网络错误 " + e.errorCode
                         }
                         override fun onReceivedHttpError(view: WebView, r: WebResourceRequest, response: WebResourceResponse) {
+                            if (r.isForMainFrame && response.statusCode == 429 && current === req) {
+                                pauseUntil = moe.hoshikuze.reader.data.comic.retryDeadline(
+                                    response.responseHeaders?.entries?.firstOrNull { it.key.equals("Retry-After", true) }?.value)
+                                failure = "JM 请求过于频繁，请稍后重试"
+                                return
+                            }
                             if (r.isForMainFrame && response.responseHeaders?.any {
                                 it.key.equals("cf-mitigated", true) && it.value.equals("challenge", true)
                             } == true && current === req) {

@@ -35,7 +35,8 @@ internal val JM_EXTRACT = """
  return {ready:!!(cards.length||pages.length||album&&name||document.readyState==='complete'&&document.title),
  cards,album,name,cover,chapters,pages,authors:list('[itemprop="author"] a,.author a,#author a'),
  tags:list('[itemprop="genre"] a,.tag-block a,#tags a'), description:txt(one('[itemprop="description"],.description'))||one('meta[name="description"]')?.content||'',
- next:!!one('a[rel="next"],.pagination .next:not(.disabled) a')};
+ next:!!one('a[rel="next"],.pagination .next:not(.disabled) a') ||
+ all('.pagination a[href],a.page-link[href]').some(a=>Number(new URL(a.href).searchParams.get('page'))>Number(new URL(location.href).searchParams.get('page')||1))};
 })()
 """.trimIndent()
 
@@ -54,6 +55,21 @@ internal object JmSource {
         return items("cards").filter { it.optString("id").numeric() }.map {
             ComicCard("jm-" + it.getString("id"), it.optString("title"), it.optString("author"), it.optString("cover"))
         }.distinctBy { it.id }
+    }
+    suspend fun browse(section: String, genre: String, page: Int): ComicCategoryPage {
+        require(genre.isEmpty() || genre in genres)
+        val time = when (section) {
+            "rankDay" -> "t"
+            "rankWeek" -> "w"
+            "rankMonth" -> "m"
+            else -> "a"
+        }
+        val order = if (section.startsWith("rank")) "mv" else "mr"
+        val path = if (genre.isEmpty()) "/albums" else "/albums/$genre"
+        val data = JmSession.read("$path?o=$order&t=$time&page=$page")
+        val cards = data.cards()
+        val more = cards.isNotEmpty() && data.optBoolean("next")
+        return ComicCategoryPage(cards, if (more) Int.MAX_VALUE else 0)
     }
     suspend fun home(section: String): List<ComicHomeSection> {
         val path = when (section) {

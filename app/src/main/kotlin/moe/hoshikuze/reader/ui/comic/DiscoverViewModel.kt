@@ -1,16 +1,11 @@
 package moe.hoshikuze.reader.ui.comic
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.Job
-import moe.hoshikuze.reader.data.comic.ComicCard
-import moe.hoshikuze.reader.data.comic.ComicCategory
-import moe.hoshikuze.reader.data.comic.ComicRepository
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import moe.hoshikuze.reader.data.comic.*
+
 data class DiscoverUiState(
     val jm: Boolean = false,
     val section: String = "rec",
@@ -18,69 +13,130 @@ data class DiscoverUiState(
     val loading: Boolean = true,
     val error: String? = null,
     val categories: List<ComicCategory> = emptyList(),
-    val categoriesLoading: Boolean = true,
-    val categoriesError: String? = null,
+    val draft: Set<String> = emptySet(),
+    val applied: Set<String>? = null,
+    val more: Boolean = false,
+    val paging: Boolean = false,
+    val auto: Boolean = true,
+    val categoryError: Boolean = false,
 )
+private data class Branch(val top: String, val theme: String, val page: Int = 1,
+    val cards: List<ComicCard> = emptyList(), val done: Boolean = false)
+private data class Feed(val branches: List<Branch>, val visible: List<ComicCard> = emptyList())
+
 class DiscoverViewModel(private val repo: ComicRepository) : ViewModel() {
     private val _state = MutableStateFlow(DiscoverUiState())
-    val state: StateFlow<DiscoverUiState> = _state.asStateFlow()
-    private var homeJob: Job? = null
-    private var categoriesJob: Job? = null
-    private val cached = mutableMapOf<String, List<ComicCard>>()
+    val state = _state.asStateFlow()
+    private val snapshots = mutableMapOf<Boolean,DiscoverUiState>()
+    private val feeds = mutableMapOf<Pair<Boolean,String>,Feed>()
+    private var job: Job? = null
+    private var tags: Job? = null
     init {
         viewModelScope.launch {
-            repo.source.distinctUntilChanged().collect {
-                homeJob?.cancel()
-                categoriesJob?.cancel()
-                cached.clear()
-                _state.value = DiscoverUiState(jm = it == "jm")
-                load()
+            repo.source.map { it == "jm" }.distinctUntilChanged().collect { jm ->
+                job?.cancel()
+                tags?.cancel()
+                val old = state.value
+                if (old.jm != jm) snapshots[old.jm] = old
+                _state.value = snapshots[jm] ?: DiscoverUiState(jm = jm)
+                select(state.value.section)
                 loadCategories()
             }
         }
     }
-    fun select(section: String, refresh: Boolean = false) {
-        homeJob?.cancel()
-        val current = _state.value
-        val cards = cached[section]
-        val fetch = section != "category" && (refresh || cards == null)
-        _state.value = current.copy(section = section, comics = cards.orEmpty(), loading = fetch, error = null)
-        if (!fetch) return
-        homeJob = viewModelScope.launch {
-            repo.homeSections(section).fold(
-                onSuccess = { sections ->
-                    sections.forEach { block -> cached[block.id] = block.comics.distinctBy { it.id } }
-                    _state.value = _state.value.copy(comics = cached[section].orEmpty(), loading = false)
-                },
-                onFailure = { _state.value = _state.value.copy(loading = false, error = it.message) },
-            )
+    private fun loadCategories() {
+        tags?.cancel()
+        tags = viewModelScope.launch {
+            val list = repo.categories()
+            ensureActive()
+            _state.value = state.value.copy(categories = list.getOrDefault(state.value.categories),
+                categoryError = list.isFailure)
         }
     }
-    fun load() = select(_state.value.section, refresh = true)
-    fun loadCategories() {
-        _state.value = _state.value.copy(categoriesLoading = true, categoriesError = null)
-        categoriesJob?.cancel()
-        categoriesJob = viewModelScope.launch {
+    fun toggle(id: String) {
+        val s = state.value
+        _state.value = s.copy(draft = when {
+            id.isEmpty() -> emptySet()
+            id in s.draft -> s.draft - id
+            else -> s.draft + id
+        })
+    }
+    fun select(section: String, refresh: Boolean = false) {
+        job?.cancel()
+        val s = state.value
+        val category = section == "category"
+        if (category && s.categoryError) loadCategories()
+        val applied = if (category && refresh) s.draft else s.applied
+        val key = s.jm to section
+        if (refresh) feeds.remove(key)
+        val cached = feeds[key]
+        val start = cached == null && (!category || applied != null)
+        _state.value = s.copy(section = section, applied = applied, comics = cached?.visible.orEmpty(),
+            loading = start, paging = false, error = null, auto = cached == null || (cached.visible.isNotEmpty() && cached.branches.size <= 4),
+            more = cached?.branches?.any { !it.done } == true)
+        if (start) request(false)
+    }
+    fun load() = select(state.value.section, true)
+    fun more() {
+        val s = state.value
+        if (!s.more || s.loading || s.paging || (s.section == "category" && s.applied != s.draft)) return
+        _state.value = s.copy(paging = true, error = null)
+        request(true)
+    }
+    private fun branches(s: DiscoverUiState): List<Branch> {
+        if (s.section != "category") return listOf(Branch(if (s.section == "finish") "finish" else "", ""))
+        val selected = s.applied.orEmpty()
+        val tops = selected.filter { it in listOf("japan","west","korea","finish") }
+        val themes = selected - tops.toSet()
+        return themes.ifEmpty { setOf("") }.flatMap { theme ->
+            tops.ifEmpty { listOf("") }.map { Branch(it,theme) }
+        }
+    }
+    private suspend fun advance(s: DiscoverUiState, feed: Feed): Feed = coroutineScope {
+        // Prefer unvisited combinations, then page each active query fairly.
+        val batch = feed.branches.indices.filterNot { feed.branches[it].done }
+            .sortedBy { feed.branches[it].page }.take(4)
+        val next = feed.branches.toMutableList()
+        for (i in batch) {
+            ensureActive()
+            val branch = next[i]
+            val page = repo.discoverPage(s.jm,s.section,branch.top,branch.theme,branch.page).getOrThrow()
+            val cards = (branch.cards + page.comics).distinctBy { it.id }
+            next[i] = branch.copy(cards = cards, page = branch.page+1,
+                done = cards.size == branch.cards.size || branch.page*21 >= page.total)
+        }
+        // Region and finished share the same API field. Join cumulative pages by ID.
+        val (finished, others) = next.partition { it.top == "finish" }
+        val matches = if (finished.isNotEmpty() && others.isNotEmpty()) {
+            val ids = others.flatMap { it.cards }.mapTo(hashSetOf()) { it.id }
+            finished.flatMap { it.cards }.filter { it.id in ids }
+        } else next.flatMap { it.cards }
+        Feed(next,(feed.visible + matches).distinctBy { it.id })
+    }
+    private fun request(append: Boolean) {
+        val s = state.value
+        val key = s.jm to s.section
+        job = viewModelScope.launch {
             try {
-                repo.categories().fold(
-                    onSuccess = { categories ->
-                        _state.value = _state.value.copy(
-                            categories = categories,
-                            categoriesLoading = false,
-                            categoriesError = null,
-                        )
-                    },
-                    onFailure = {
-                        _state.value = _state.value.copy(
-                            categoriesLoading = false,
-                            categoriesError = it.message ?: "加载失败",
-                        )
-                    },
-                )
+                val paged = s.section.startsWith("rank") || s.section == "category" ||
+                    s.section == "finish" || (s.jm && s.section == "new")
+                val feed = if (paged) {
+                    val old = feeds[key] ?: Feed(branches(s))
+                    advance(s,old)
+                } else {
+                    val sections = repo.homeSections(s.section).getOrThrow()
+                    val cards = sections.firstOrNull { it.id == s.section }?.comics.orEmpty()
+                    Feed(emptyList(),cards.distinctBy { it.id })
+                }
+                ensureActive()
+                feeds[key] = feed
+                _state.value = state.value.copy(comics = feed.visible, loading = false, paging = false,
+                    more = feed.branches.any { !it.done }, auto = feed.visible.size > s.comics.size && feed.branches.size <= 4)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(categoriesLoading = false, categoriesError = e.message ?: "加载失败")
+                _state.value = state.value.copy(loading = false, paging = false, more = append,
+                    error = e.message ?: "请求失败", auto = false)
             }
         }
     }

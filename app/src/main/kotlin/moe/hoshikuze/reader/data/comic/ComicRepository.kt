@@ -124,6 +124,27 @@ class ComicRepository(val client: ComicClient, prefs: moe.hoshikuze.reader.data.
     }
     private fun parseCardArray(root: JsonObject?, key: String): List<ComicCard> =
         root?.arr(key)?.mapNotNull { parseWrappedCard(it as? JsonObject) }.orEmpty()
+    suspend fun discoverPage(jm: Boolean, section: String, top: String, theme: String, page: Int): Result<ComicCategoryPage> = call {
+        if (jm) return@call JmSource.browse(section, theme.removePrefix("jm-cat-"), page)
+        val rank = section.startsWith("rank")
+        val offset = (page - 1) * 21
+        val params = buildMap {
+            put("limit", "21")
+            put("offset", offset.toString())
+            if (rank) {
+                put("date_type", section.removePrefix("rank").lowercase())
+            } else {
+                put("ordering", "-datetime_updated")
+                put("free_type", "0")
+                if (top.isNotEmpty()) put("top", top)
+                if (theme.isNotEmpty()) put("theme", theme)
+            }
+        }
+        val data = client.api("GET", if (rank) "/api/v3/ranks" else "/api/v3/comics", query = params).obj()
+            ?: error("栏目数据异常")
+        val cards = parseCards(data)
+        ComicCategoryPage(cards, if (data.arr("list")?.size == 21) data.int("total") ?: (offset+22) else offset+cards.size)
+    }
     suspend fun homeSections(section: String = "rec"): Result<List<ComicHomeSection>> = call {
         if (jm()) return@call JmSource.home(section)
         val results = client.api("GET", "/api/v3/h5/homeIndex").obj() ?: JsonObject(emptyMap())

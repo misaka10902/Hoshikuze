@@ -23,7 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.key
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,7 +75,6 @@ fun DiscoverScreen(
     val topBarScroll = rememberAppTopBarScroll()
     val prefs = koinInject<AppPrefs>()
     val scope = rememberCoroutineScope()
-    val holder = rememberSaveableStateHolder()
     val tabs = if (state.jm) jmTabs else copyTabs
     val charts = if (state.jm) ranks + ("rankAll" to "总榜") else ranks
     val sub = when {
@@ -136,7 +135,7 @@ fun DiscoverScreen(
                 .padding(padding.horizontalOnly())
                 .pageScroll(),
         ) {
-            holder.SaveableStateProvider("${state.jm}-${state.section}") {
+            key(state.jm, state.section) {
                 val grid = rememberLazyGridState()
                 val category = state.section == "category"
                 val dirty = category && state.draft != state.applied
@@ -178,7 +177,8 @@ fun DiscoverScreen(
                         items(state.comics, key = { it.id }) { comic ->
                             ComicGridCell(comic, onClick = { onOpenComic(comic.id) })
                         }
-                        item(key = "filter-footer", span = { GridItemSpan(maxLineSpan) }) {
+                        // A stable footer must not anchor the viewport when cards are inserted before it.
+                        item(key = "filter-footer-${state.comics.size}", span = { GridItemSpan(maxLineSpan) }) {
                             val message = when {
                                 state.loading || state.paging -> "正在加载…"
                                 dirty -> ""

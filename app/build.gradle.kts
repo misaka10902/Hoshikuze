@@ -41,7 +41,7 @@ android {
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "moe.hoshikuze.reader"
+        applicationId = "moe.hoshikuze.reader.jmtest"
         minSdk = 33
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37

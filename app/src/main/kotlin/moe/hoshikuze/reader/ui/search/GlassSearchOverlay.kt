@@ -165,7 +165,7 @@ fun GlassSearchOverlay(
     )
     val colors = MiuixTheme.colorScheme
     val blurActive = isRuntimeShaderSupported()
-    val contentBackdrop = if (blurActive) rememberLayerBackdrop() else null
+    val contentBackdrop = if (blurActive && !moe.hoshikuze.reader.ui.comic.isJmSource()) rememberLayerBackdrop() else null
     val currentScrollOffset by rememberUpdatedState(scrollOffset)
     val contentScrolled by remember {
         derivedStateOf { currentScrollOffset() > 0.5f }

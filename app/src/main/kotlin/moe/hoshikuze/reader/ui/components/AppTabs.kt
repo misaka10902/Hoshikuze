@@ -20,7 +20,7 @@ fun AppTextTabs(
         selectedIndex = selectedIndex,
         onSelect = { if (enabled) onSelect(it) },
         backdrop = null,
-        modifier = if (fillWidth) modifier.fillMaxWidth() else modifier,
+        modifier = (if (fillWidth) modifier.fillMaxWidth() else modifier).appTabRowWidth(),
         height = GlassTabRowDefaults.NeutralHeight,
         tabGap = GlassTabRowDefaults.TabGap,
         colors = colors,

@@ -1,11 +1,9 @@
 package moe.hoshikuze.reader.ui.home
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,11 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import top.yukonga.miuix.kmp.utils.pagerGestureOverride
@@ -41,7 +36,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import moe.hoshikuze.reader.data.comic.ComicCategory
@@ -51,10 +45,15 @@ import moe.hoshikuze.reader.ui.comic.DiscoverScreen
 import moe.hoshikuze.reader.ui.components.AppIcons
 import moe.hoshikuze.reader.ui.components.BottomScrim
 import moe.hoshikuze.reader.ui.components.LocalOverlayBackdropActive
+import moe.hoshikuze.reader.ui.components.LocalRailContentInset
+import moe.hoshikuze.reader.ui.components.LocalRailProgress
+import moe.hoshikuze.reader.ui.components.LocalRailTitleAlpha
 import moe.hoshikuze.reader.ui.components.LocalTopBarTransition
 import moe.hoshikuze.reader.ui.components.SelectionAction
 import moe.hoshikuze.reader.ui.components.rememberGlassBackdrop
 import moe.hoshikuze.reader.ui.components.rememberHapticClick
+import moe.hoshikuze.reader.ui.components.rememberWindowSizeDp
+import moe.hoshikuze.reader.ui.components.isWideWindow
 import moe.hoshikuze.reader.ui.components.settingsPageColor
 import moe.hoshikuze.reader.ui.components.SelectionBarLayer
 import moe.hoshikuze.reader.ui.mine.ProfileScreen
@@ -63,19 +62,19 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-private enum class HomeTab(val label: String, val icon: ImageVector) {
+internal enum class HomeTab(val label: String, val icon: ImageVector) {
     DISCOVER("发现", AppIcons.Book),
     SHELF("书架", AppIcons.RecentTasks),
     MINE("我的", AppIcons.ContactsFill),
 }
-private val RAIL_MIN_WIDTH = 480.dp
 private val NAV_HEIGHT = 52.dp
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
+    selectedTab: HomeTab,
+    onSelectTab: (HomeTab) -> Unit,
     onOpenBook: (String) -> Unit,
     onOpenDetail: (String) -> Unit,
     onOpenComic: (String) -> Unit,
@@ -94,15 +93,21 @@ fun HomeScreen(
 ) {
     val searchBarAlpha = rememberGlassSearchBarAlpha(searchExpanded)
     val topBarTransition = Modifier.glassSearchBarTransition(searchExpanded) { 1f }
-    var tab by rememberSaveable { mutableStateOf(HomeTab.DISCOVER) }
+    val tab = selectedTab
     val pagerState = rememberPagerState(initialPage = tab.ordinal, pageCount = { HomeTab.entries.size })
-    val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.targetPage }.collect { tab = HomeTab.entries[it] }
+        snapshotFlow { pagerState.targetPage }.collect {
+            val page = HomeTab.entries[it]
+            if (page != selectedTab) onSelectTab(page)
+        }
+    }
+    LaunchedEffect(selectedTab) {
+        if (pagerState.targetPage != selectedTab.ordinal) {
+            pagerState.springAnimateToPage(selectedTab.ordinal)
+        }
     }
     val selectTab: (Int) -> Unit = { index ->
-        tab = HomeTab.entries[index]
-        coroutineScope.launch { pagerState.springAnimateToPage(index) }
+        onSelectTab(HomeTab.entries[index])
     }
     val items = remember {
         HomeTab.entries.map { GlassNavigationItem(icon = it.icon, label = it.label, contentDescription = it.label) }
@@ -127,106 +132,89 @@ fun HomeScreen(
         NAV_HEIGHT + bottomDockInset
     }
     val barHeight = barLift + 12.dp
-    val wide = with(density) {
-        LocalWindowInfo.current.containerSize.width.toDp() >= RAIL_MIN_WIDTH
-    }
+    val windowSize = rememberWindowSizeDp()
+    val wide = isWideWindow(windowSize)
+    val titleAlpha = LocalRailProgress.current
     var selectionBar by remember { mutableStateOf<List<SelectionAction>?>(null) }
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalTopBarTransition provides topBarTransition) {
+        CompositionLocalProvider(
+            LocalTopBarTransition provides topBarTransition,
+            LocalRailTitleAlpha provides titleAlpha,
+        ) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = searchBarAlpha.value }) {
-                if (wide) {
-                    Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxHeight().then(if (navBackdrop != null) Modifier.layerBackdrop(navBackdrop) else Modifier)) {
-                            HomeTabPager(pagerState, Modifier.matchParentSize(), enabled = selectionBar == null) { page ->
-                                CompositionLocalProvider(LocalOverlayBackdropActive provides (page == tab.ordinal)) {
-                                    TabContent(
-                                        HomeTab.entries[page], onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
-                                        onSelectionChange = { selectionBar = it },
-                                    )
-                                }
-                            }
+                Box(Modifier.fillMaxSize().then(if (navBackdrop != null) Modifier.layerBackdrop(navBackdrop) else Modifier)) {
+                    HomeTabPager(pagerState, Modifier.matchParentSize(), enabled = selectionBar == null) { page ->
+                        CompositionLocalProvider(LocalOverlayBackdropActive provides (page == tab.ordinal)) {
+                            TabContent(
+                                HomeTab.entries[page], onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
+                                bottomBar = if (wide) ({}) else ({ Box(Modifier.fillMaxWidth().height(barHeight)) }),
+                                floatingAboveBarHeight = if (wide) 0.dp else barLift,
+                                onSelectionChange = { selectionBar = it },
+                            )
                         }
-                        GlassNavigationRail(
-                            items = items,
-                            selectedIndex = tab.ordinal,
-                            onSelect = { if (selectionBar == null) selectTab(it) },
-                            backdrop = navBackdrop,
-                            modifier = Modifier.padding(vertical = 12.dp),
-                        )
+                    }
+                }
+                if (!wide) {
+                    BottomScrim(modifier = Modifier.align(Alignment.BottomCenter))
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(horizontalSafeInsets)
+                            .padding(bottom = bottomDockInset)
+                            .onSizeChanged { navBarHeightPx = it.height },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .widthIn(max = navGroupWidth)
+                                .fillMaxWidth(),
+                        ) {
+                            GlassNavigationBar(
+                                items = items,
+                                selectedIndex = tab.ordinal,
+                                onSelect = { if (selectionBar == null) selectTab(it) },
+                                backdrop = navBackdrop,
+                                defaultWindowInsetsPadding = false,
+                                visible = selectionBar == null,
+                                height = NAV_HEIGHT,
+                                trailingAction = {
+                                    GlassIconButton(
+                                        onClick = rememberHapticClick(onOpenSearch),
+                                        backdrop = navBackdrop,
+                                        size = NAV_HEIGHT,
+                                    ) {
+                                        Icon(
+                                            imageVector = AppIcons.Search,
+                                            contentDescription = "搜索",
+                                            tint = MiuixTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.8f),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                     Box(
                         Modifier
-                            .fillMaxSize()
-                            .padding(start = 96.dp)
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
                             .windowInsetsPadding(horizontalSafeInsets)
                             .padding(bottom = bottomDockInset),
-                        contentAlignment = Alignment.BottomCenter,
+                        contentAlignment = Alignment.Center,
                     ) {
-                        SelectionBarLayer(selectionBar, navBackdrop, enterDelayMillis = 0L)
+                        SelectionBarLayer(selectionBar, navBackdrop, enterDelayMillis = 100L)
                     }
                 } else {
-                    Box(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().then(if (navBackdrop != null) Modifier.layerBackdrop(navBackdrop) else Modifier)) {
-                            HomeTabPager(pagerState, Modifier.matchParentSize(), enabled = selectionBar == null) { page ->
-                                CompositionLocalProvider(LocalOverlayBackdropActive provides (page == tab.ordinal)) {
-                                    TabContent(
-                                        HomeTab.entries[page], onOpenBook, onOpenDetail, onOpenComic, onOpenShelfComic, onOpenCategory, onOpenSettings, onOpenHistory, onOpenStats, onOpenDownloads, onHiddenCollapsed, bookshelfViewModel, readerOpen,
-                                        bottomBar = { Box(Modifier.fillMaxWidth().height(barHeight)) },
-                                        floatingAboveBarHeight = barLift,
-                                        onSelectionChange = { selectionBar = it },
-                                    )
-                                }
-                            }
-                        }
-                        BottomScrim(modifier = Modifier.align(Alignment.BottomCenter))
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .windowInsetsPadding(horizontalSafeInsets)
-                                .padding(bottom = bottomDockInset)
-                                .onSizeChanged { navBarHeightPx = it.height },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier
-                                    .widthIn(max = navGroupWidth)
-                                    .fillMaxWidth(),
-                            ) {
-                                GlassNavigationBar(
-                                    items = items,
-                                    selectedIndex = tab.ordinal,
-                                    onSelect = { if (selectionBar == null) selectTab(it) },
-                                    backdrop = navBackdrop,
-                                    defaultWindowInsetsPadding = false,
-                                    visible = selectionBar == null,
-                                    height = NAV_HEIGHT,
-                                    trailingAction = {
-                                        GlassIconButton(
-                                            onClick = rememberHapticClick(onOpenSearch),
-                                            backdrop = navBackdrop,
-                                            size = NAV_HEIGHT,
-                                        ) {
-                                            Icon(
-                                                imageVector = AppIcons.Search,
-                                                contentDescription = "搜索",
-                                                tint = MiuixTheme.colorScheme.onSurfaceContainer.copy(alpha = 0.8f),
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .windowInsetsPadding(horizontalSafeInsets)
-                                .padding(bottom = bottomDockInset),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SelectionBarLayer(selectionBar, navBackdrop, enterDelayMillis = 100L)
-                        }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(start = LocalRailContentInset.current())
+                            .windowInsetsPadding(horizontalSafeInsets)
+                            .padding(bottom = bottomDockInset),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SelectionBarLayer(selectionBar, navBackdrop, enterDelayMillis = 0L)
                     }
                 }
             }

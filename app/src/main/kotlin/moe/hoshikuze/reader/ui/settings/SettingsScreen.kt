@@ -127,6 +127,122 @@ fun SettingsScreen(
         topBar = { AppTopBar("设置", topBarScroll, onBack = onBack, containerColor = pageColor) },
     ) { padding ->
         CompositionLocalProvider(LocalSettingsLayout provides true) {
+            val appearance: @Composable () -> Unit = {
+                            ThemeModeSelector(
+                                darkSelected = AppThemes.isDark(config.mode, systemDark),
+                                onPick = { dark -> update(config.copy(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT)) },
+                                modifier = Modifier.padding(horizontal = Dimens.settingsCardMargin),
+                            )
+                            SettingsSectionSpacer()
+                            SettingGroup {
+                                SwitchRow(
+                                    title = "跟随系统",
+                                    checked = config.mode == ThemeMode.SYSTEM,
+                                    onCheckedChange = { checked ->
+                                        update(
+                                            config.copy(
+                                                mode = when {
+                                                    checked -> ThemeMode.SYSTEM
+                                                    systemDark -> ThemeMode.DARK
+                                                    else -> ThemeMode.LIGHT
+                                                },
+                                            ),
+                                        )
+                                    },
+                                    position = SettingGroupPosition.First,
+                                )
+                                SettingRow(
+                                    title = "日间主题",
+                                    position = SettingGroupPosition.Middle,
+                                    trailing = {
+                                        ThemePresetValue(
+                                            label = themePresetLabel(config.lightPreset, AppThemes.lightPresets),
+                                            color = themePreviewColor(config.lightPreset, AppThemes.lightPresets, dark = false),
+                                        )
+                                    },
+                                )
+                                ThemePresetPicker(
+                                    dark = false,
+                                    presets = AppThemes.lightPresets,
+                                    selectedId = config.lightPreset,
+                                    onSelect = { id -> update(config.copy(lightPreset = id)) },
+                                )
+                                SettingRow(
+                                    title = "夜间主题",
+                                    position = SettingGroupPosition.Middle,
+                                    trailing = {
+                                        ThemePresetValue(
+                                            label = themePresetLabel(config.darkPreset, AppThemes.darkPresets),
+                                            color = themePreviewColor(config.darkPreset, AppThemes.darkPresets, dark = true),
+                                        )
+                                    },
+                                )
+                                ThemePresetPicker(
+                                    dark = true,
+                                    presets = AppThemes.darkPresets,
+                                    selectedId = config.darkPreset,
+                                    onSelect = { id -> update(config.copy(darkPreset = id)) },
+                                )
+                            }
+            }
+            val others: @Composable () -> Unit = {
+                            SectionHeader("交互")
+                            SettingGroup {
+                                SwitchRow(
+                                    title = "预测性返回手势",
+                                    checked = predictiveBack,
+                                    onCheckedChange = { checked -> scope.launch { appPrefs.setPredictiveBack(checked) } },
+                                    position = SettingGroupPosition.Alone,
+                                )
+                            }
+                            SettingsSectionSpacer()
+                            SectionHeader("数据源")
+                            SettingGroup {
+                                SpinnerSettingRow(
+                                    title = "书源选择",
+                                    subtitle = "当前版本除拷贝漫画外，其他书源仅作预览演示，切换后无实际作用",
+                                    options = COMIC_SOURCE_OPTIONS,
+                                    selectedId = comicSource,
+                                    onSelect = { option -> scope.launch { appPrefs.setComicSource(option.id) } },
+                                    position = SettingGroupPosition.First,
+                                )
+                                SpinnerSettingRow(
+                                    title = "线路选择",
+                                    options = lineOptions,
+                                    selectedId = selectedLine,
+                                    onSelect = { option ->
+                                        when (option.id) {
+                                            LINE_AUTO -> {
+                                                customLine = false
+                                                repo.useApiHost(null)
+                                                refreshLine()
+                                            }
+                                            LINE_CUSTOM -> {
+                                                customLine = true
+                                                if (manualHost == null || listed(manualHost)) repo.useApiHost(null)
+                                                refreshLine()
+                                            }
+                                            else -> {
+                                                customLine = false
+                                                repo.useApiHost(option.id)
+                                                refreshLine()
+                                            }
+                                        }
+                                    },
+                                    position = SettingGroupPosition.Middle,
+                                )
+                                SettingRow(
+                                    title = "自定义地址",
+                                    value = customHost.orEmpty(),
+                                    onClick = {
+                                        manualInput = manualHost.orEmpty()
+                                        showManual = true
+                                    },
+                                    position = SettingGroupPosition.Last,
+                                    enabled = selectedLine == LINE_CUSTOM,
+                                )
+                            }
+            }
             Column(
                 Modifier
                     .fillMaxSize()
@@ -138,119 +254,9 @@ fun SettingsScreen(
                         bottom = padding.calculateBottomPadding() + Dimens.settingsSectionGap,
                     ),
             ) {
-                ThemeModeSelector(
-                    darkSelected = AppThemes.isDark(config.mode, systemDark),
-                    onPick = { dark -> update(config.copy(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT)) },
-                    modifier = Modifier.padding(horizontal = Dimens.settingsCardMargin),
-                )
+                appearance()
                 SettingsSectionSpacer()
-                SettingGroup {
-                    SwitchRow(
-                        title = "跟随系统",
-                        checked = config.mode == ThemeMode.SYSTEM,
-                        onCheckedChange = { checked ->
-                            update(
-                                config.copy(
-                                    mode = when {
-                                        checked -> ThemeMode.SYSTEM
-                                        systemDark -> ThemeMode.DARK
-                                        else -> ThemeMode.LIGHT
-                                    },
-                                ),
-                            )
-                        },
-                        position = SettingGroupPosition.First,
-                    )
-                    SettingRow(
-                        title = "日间主题",
-                        position = SettingGroupPosition.Middle,
-                        trailing = {
-                            ThemePresetValue(
-                                label = themePresetLabel(config.lightPreset, AppThemes.lightPresets),
-                                color = themePreviewColor(config.lightPreset, AppThemes.lightPresets, dark = false),
-                            )
-                        },
-                    )
-                    ThemePresetPicker(
-                        dark = false,
-                        presets = AppThemes.lightPresets,
-                        selectedId = config.lightPreset,
-                        onSelect = { id -> update(config.copy(lightPreset = id)) },
-                    )
-                    SettingRow(
-                        title = "夜间主题",
-                        position = SettingGroupPosition.Middle,
-                        trailing = {
-                            ThemePresetValue(
-                                label = themePresetLabel(config.darkPreset, AppThemes.darkPresets),
-                                color = themePreviewColor(config.darkPreset, AppThemes.darkPresets, dark = true),
-                            )
-                        },
-                    )
-                    ThemePresetPicker(
-                        dark = true,
-                        presets = AppThemes.darkPresets,
-                        selectedId = config.darkPreset,
-                        onSelect = { id -> update(config.copy(darkPreset = id)) },
-                    )
-                }
-                SettingsSectionSpacer()
-                SectionHeader("交互")
-                SettingGroup {
-                    SwitchRow(
-                        title = "预测性返回手势",
-                        checked = predictiveBack,
-                        onCheckedChange = { checked -> scope.launch { appPrefs.setPredictiveBack(checked) } },
-                        position = SettingGroupPosition.Alone,
-                    )
-                }
-                SettingsSectionSpacer()
-                SectionHeader("数据源")
-                SettingGroup {
-                    SpinnerSettingRow(
-                        title = "书源选择",
-                        subtitle = "当前版本除拷贝漫画外，其他书源仅作预览演示，切换后无实际作用",
-                        options = COMIC_SOURCE_OPTIONS,
-                        selectedId = comicSource,
-                        onSelect = { option -> scope.launch { appPrefs.setComicSource(option.id) } },
-                        position = SettingGroupPosition.First,
-                    )
-                    SpinnerSettingRow(
-                        title = "线路选择",
-                        options = lineOptions,
-                        selectedId = selectedLine,
-                        onSelect = { option ->
-                            when (option.id) {
-                                LINE_AUTO -> {
-                                    customLine = false
-                                    repo.useApiHost(null)
-                                    refreshLine()
-                                }
-                                LINE_CUSTOM -> {
-                                    customLine = true
-                                    if (manualHost == null || listed(manualHost)) repo.useApiHost(null)
-                                    refreshLine()
-                                }
-                                else -> {
-                                    customLine = false
-                                    repo.useApiHost(option.id)
-                                    refreshLine()
-                                }
-                            }
-                        },
-                        position = SettingGroupPosition.Middle,
-                    )
-                    SettingRow(
-                        title = "自定义地址",
-                        value = customHost.orEmpty(),
-                        onClick = {
-                            manualInput = manualHost.orEmpty()
-                            showManual = true
-                        },
-                        position = SettingGroupPosition.Last,
-                        enabled = selectedLine == LINE_CUSTOM,
-                    )
-                }
+                others()
             }
         }
     }
@@ -281,8 +287,11 @@ private const val LINE_AUTO = "__auto__"
 private const val LINE_CUSTOM = "__custom__"
 private val COMIC_SOURCE_OPTIONS = listOf(
     PickerOption(id = AppPrefs.COMIC_SOURCE_COPY, label = "拷贝漫画"),
-    PickerOption(id = "jm", label = "JMComics"),
+    PickerOption(id = "jm", label = "JMComic"),
+    PickerOption(id = "manwa", label = "漫蛙漫画"),
+    PickerOption(id = "mangadex", label = "MangaDex"),
     PickerOption(id = "light_novel", label = "轻小说文库"),
+    PickerOption(id = "ciweimao", label = "轻之文库"),
 )
 @Composable
 private fun ThemePresetValue(label: String, color: Color) {

@@ -11,12 +11,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,14 +42,19 @@ import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.ensureActive
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -88,6 +96,8 @@ import moe.hoshikuze.reader.ui.components.TopBarGlassAction
 import moe.hoshikuze.reader.ui.components.TopBarSymbols
 import moe.hoshikuze.reader.ui.components.rememberGlassBackdrop
 import moe.hoshikuze.reader.ui.components.settingsPageColor
+import moe.hoshikuze.reader.ui.components.isLandscapeWindow
+import moe.hoshikuze.reader.ui.components.rememberWindowSizeDp
 import moe.hoshikuze.reader.ui.reader.BatteryIcon
 import moe.hoshikuze.reader.ui.reader.BatteryState
 import moe.hoshikuze.reader.ui.reader.batteryState
@@ -136,7 +146,7 @@ fun ComicReaderScreen(
     var menuVisible by remember { mutableStateOf(false) }
     ReaderSystemBarsEffect(
         activity = LocalActivity.current,
-        showNavigationBar = true,
+        showNavigationBar = menuVisible,
         showStatusBar = menuVisible,
         lightPaper = lightBackground,
         lightApp = MiuixTheme.colorScheme.surface.luminance() > 0.5f,
@@ -146,13 +156,23 @@ fun ComicReaderScreen(
     val listState = key(state.loadGeneration, firstSectionId) {
         rememberLazyListState(initialFirstVisibleItemIndex = initialPageOf(state, resumePage))
     }
-    val pagerState = key(state.loadGeneration, firstSectionId) {
-        rememberPagerState(initialPage = initialPageOf(state, resumePage), pageCount = { state.pageCount })
-    }
     var showSettings by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
     var seekPage by remember { mutableIntStateOf(-1) }
-    val paged = settings.pageMode != ComicPageMode.SCROLL
+    val windowSize = rememberWindowSizeDp()
+    val landscape = isLandscapeWindow(windowSize)
+    val effectivePageMode = if (landscape && settings.pageMode == ComicPageMode.SCROLL) {
+        ComicPageMode.LTR
+    } else {
+        settings.pageMode
+    }
+    val paged = effectivePageMode != ComicPageMode.SCROLL
+    val dualPage = paged && landscape && windowSize.width >= 600.dp
+    val pagedPageCount by rememberUpdatedState(if (dualPage) (state.pageCount + 1) / 2 else state.pageCount)
+    val pagerState = key(state.loadGeneration, firstSectionId) {
+        val initial = initialPageOf(state, resumePage).let { if (dualPage) it / 2 else it }
+        rememberPagerState(initialPage = initial, pageCount = { pagedPageCount })
+    }
     val pages = remember(state.sections) {
         state.sections.flatMap { section ->
             section.urls.mapIndexed { index, url -> ComicPageItem(section.chapterId, section.chapterIndex, index, url) }
@@ -167,8 +187,37 @@ fun ComicReaderScreen(
         }
     }
     val currentPage = if (paged) {
-        pagerState.currentPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val raw = if (dualPage) pagerState.currentPage * 2 else pagerState.currentPage
+        raw.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     } else scrollPage
+    val viewMode = effectivePageMode to dualPage
+    var previousViewMode by remember { mutableStateOf(viewMode) }
+    var settledPage by remember { mutableIntStateOf(-1) }
+    var restorePage by remember { mutableStateOf<Int?>(null) }
+    if (previousViewMode != viewMode) {
+        restorePage = settledPage.takeIf { it >= 0 }
+        previousViewMode = viewMode
+    }
+    if (restorePage == null && !state.loading && currentPage != settledPage) {
+        settledPage = currentPage
+    }
+    LaunchedEffect(state.loadGeneration) {
+        restorePage = null
+        settledPage = -1
+        previousViewMode = viewMode
+    }
+    LaunchedEffect(restorePage, viewMode, pages.size, state.loading) {
+        val target = restorePage ?: return@LaunchedEffect
+        if (state.loading || pages.isEmpty()) return@LaunchedEffect
+        val clamped = target.coerceIn(0, pages.lastIndex)
+        if (paged) {
+            pagerState.scrollToPage(if (dualPage) clamped / 2 else clamped)
+        } else {
+            listState.scrollToItem(clamped)
+        }
+        settledPage = clamped
+        restorePage = null
+    }
     val currentSectionIndex = state.sections.indexOfFirst { it.chapterId == pages.getOrNull(currentPage)?.chapterId }
         .coerceAtLeast(0)
     val currentSection = state.sections.getOrNull(currentSectionIndex)
@@ -184,10 +233,10 @@ fun ComicReaderScreen(
         onExit = onExit,
     )
     BackHandler(enabled = menuVisible) { menuVisible = false }
-    LaunchedEffect(seekPage, paged) {
+    LaunchedEffect(seekPage, paged, dualPage) {
         val target = seekPage
         if (target in pages.indices) {
-            if (paged) pagerState.scrollToPage(target) else listState.scrollToItem(target)
+            if (paged) pagerState.scrollToPage(if (dualPage) target / 2 else target) else listState.scrollToItem(target)
             seekPage = -1
         }
     }
@@ -227,8 +276,8 @@ fun ComicReaderScreen(
             }
         }
     }
-    LaunchedEffect(currentPage, pages, state.loading) {
-        if (state.loading) return@LaunchedEffect
+    LaunchedEffect(currentPage, pages, state.loading, restorePage) {
+        if (state.loading || restorePage != null) return@LaunchedEffect
         val page = pages.getOrNull(currentPage) ?: return@LaunchedEffect
         viewModel.recordProgress(page.chapterId, page.index)
         viewModel.onPageVisible(page.chapterId)
@@ -270,10 +319,30 @@ fun ComicReaderScreen(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize(),
                             beyondViewportPageCount = 1,
-                            reverseLayout = settings.pageMode == ComicPageMode.RTL,
+                            reverseLayout = effectivePageMode == ComicPageMode.RTL,
                         ) { index ->
-                            val page = pages.getOrNull(index) ?: return@HorizontalPager
-                            ComicPageImage(page = page, quality = settings.imageQuality, ink = ink)
+                            if (dualPage) {
+                                val first = pages.getOrNull(index * 2)
+                                val second = pages.getOrNull(index * 2 + 1)
+                                val rightToLeft = effectivePageMode == ComicPageMode.RTL
+                                val left = if (rightToLeft) second else first
+                                val right = if (rightToLeft) first else second
+                                ZoomablePage(pageKey = "spread:$index", modifier = Modifier.fillMaxSize()) {
+                                    Row(Modifier.fillMaxSize()) {
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            left?.let { ComicDualPageImage(it, settings.imageQuality, ink, Modifier.fillMaxSize()) }
+                                        }
+                                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                                            right?.let { ComicDualPageImage(it, settings.imageQuality, ink, Modifier.fillMaxSize()) }
+                                        }
+                                    }
+                                }
+                            } else {
+                                val page = pages.getOrNull(index) ?: return@HorizontalPager
+                                ZoomablePage(pageKey = page.url, modifier = Modifier.fillMaxSize()) {
+                                    ComicPageImage(page = page, quality = settings.imageQuality, ink = ink)
+                                }
+                            }
                         }
                         else -> LazyColumn(
                             state = listState,
@@ -375,7 +444,7 @@ fun ComicReaderScreen(
                 )
                 if (showSettings) {
                     ComicSettingsSheet(
-                        settings = settings,
+                        settings = settings.copy(pageMode = effectivePageMode),
                         onChange = prefs::update,
                         onDismiss = { showSettings = false },
                     )
@@ -474,6 +543,72 @@ private fun ComicStatusCapsule(
     }
 }
 @Composable
+private fun ComicDualPageImage(
+    page: ComicPageItem,
+    quality: ComicImageQuality,
+    ink: Color,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val screenWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    var retry by remember(page.url) { mutableIntStateOf(0) }
+    var retrying by remember(page.url) { mutableStateOf(false) }
+    val targetWidth = with(density) { (screenWidth.value * 0.5f * quality.scale * density.density).toInt() }
+    val request = remember(page.url, targetWidth, retry) {
+        ImageRequest.Builder(context)
+            .data(page.url)
+            .apply { applyComicHeaders(CopyMangaImageHeaders) }
+            .size(Dimension(targetWidth.coerceAtLeast(1)), Dimension.Undefined)
+            .build()
+    }
+    val painter = rememberAsyncImagePainter(request)
+    val painterState by painter.state.collectAsStateWithLifecycle()
+    LaunchedEffect(painterState) {
+        if (painterState is AsyncImagePainter.State.Error || painterState is AsyncImagePainter.State.Success) {
+            retrying = false
+        }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Image(
+            painter = painter,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        when (painterState) {
+            is AsyncImagePainter.State.Success -> Unit
+            is AsyncImagePainter.State.Error -> if (retrying) {
+                ComicPageStatus(
+                    message = null,
+                    loading = true,
+                    ink = ink,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                ComicPageStatus(
+                    message = "加载失败，点击重试",
+                    loading = false,
+                    ink = ink,
+                    onRetry = {
+                        retrying = true
+                        retry++
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            else -> if (retrying || painterState.painter == null) {
+                ComicPageStatus(
+                    message = null,
+                    loading = true,
+                    ink = ink,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+@Composable
 private fun ComicPageImage(
     page: ComicPageItem,
     quality: ComicImageQuality,
@@ -483,6 +618,7 @@ private fun ComicPageImage(
     val density = LocalDensity.current
     val screenWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     var retry by remember(page.url) { mutableIntStateOf(0) }
+    var retrying by remember(page.url) { mutableStateOf(false) }
     val targetWidth = with(density) { (screenWidth.value * quality.scale * density.density).toInt() }
     val request = remember(page.url, targetWidth, retry) {
         ImageRequest.Builder(context)
@@ -493,6 +629,11 @@ private fun ComicPageImage(
     }
     val painter = rememberAsyncImagePainter(request)
     val painterState by painter.state.collectAsStateWithLifecycle()
+    LaunchedEffect(painterState) {
+        if (painterState is AsyncImagePainter.State.Error || painterState is AsyncImagePainter.State.Success) {
+            retrying = false
+        }
+    }
     var knownRatio by remember(page.url) { mutableStateOf<Float?>(null) }
     if (painterState is AsyncImagePainter.State.Success) {
         val size = painter.intrinsicSize
@@ -514,14 +655,26 @@ private fun ComicPageImage(
             )
             when (painterState) {
                 is AsyncImagePainter.State.Success -> Unit
-                is AsyncImagePainter.State.Error -> ComicPageStatus(
-                    message = "加载失败，点击重试",
-                    loading = false,
-                    ink = ink,
-                    onRetry = { retry++ },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                else -> if (painterState.painter == null) {
+                is AsyncImagePainter.State.Error -> if (retrying) {
+                    ComicPageStatus(
+                        message = null,
+                        loading = true,
+                        ink = ink,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    ComicPageStatus(
+                        message = "加载失败，点击重试",
+                        loading = false,
+                        ink = ink,
+                        onRetry = {
+                            retrying = true
+                            retry++
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                else -> if (retrying || painterState.painter == null) {
                     ComicPageStatus(
                         message = null,
                         loading = true,
@@ -533,6 +686,68 @@ private fun ComicPageImage(
         }
     }
 }
+@Composable
+private fun ZoomablePage(
+    pageKey: Any?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var scale by remember(pageKey) { mutableFloatStateOf(1f) }
+    var offset by remember(pageKey) { mutableStateOf(Offset.Zero) }
+    Box(
+        modifier
+            .clipToBounds()
+            .pointerInput(pageKey) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isNotEmpty()) {
+                            val zoom = if (pressed.size >= 2) {
+                                val a = pressed[0]
+                                val b = pressed[1]
+                                val current = (a.position - b.position).getDistance()
+                                val previous = (a.previousPosition - b.previousPosition).getDistance()
+                                if (previous > 0f) current / previous else 1f
+                            } else {
+                                1f
+                            }
+                            val pan = pressed.fold(Offset.Zero) { acc, change ->
+                                acc + (change.position - change.previousPosition)
+                            } / pressed.size.toFloat()
+                            if (pressed.size >= 2 || scale > 1f) {
+                                val nextScale = (scale * zoom).coerceIn(1f, MaxPageZoom)
+                                if (nextScale <= 1f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = nextScale
+                                    val maxX = size.width * (nextScale - 1f) / 2f
+                                    val maxY = size.height * (nextScale - 1f) / 2f
+                                    offset = Offset(
+                                        (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                        (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                    )
+                                }
+                                event.changes.forEach { if (it.pressed) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+private const val MaxPageZoom = 4f
 private fun initialPageOf(state: ComicReaderUiState, resumePage: Int = 0): Int {
     val target = state.currentChapterId ?: return 0
     val start = state.sections.indexOfFirst { it.chapterId == target }
@@ -576,10 +791,12 @@ private fun ComicSettingsSheet(
     onDismiss: () -> Unit,
 ) {
     AppBottomSheet(onDismissRequest = onDismiss, title = "阅读设置") {
+        val landscape = isLandscapeWindow(rememberWindowSizeDp())
+        val pageModes = ComicPageMode.entries.filterNot { landscape && it == ComicPageMode.SCROLL }
         SettingGroup {
             SpinnerSettingRow(
                 title = "翻页方式",
-                options = ComicPageMode.entries.map { PickerOption(it.name, it.label) },
+                options = pageModes.map { PickerOption(it.name, it.label) },
                 selectedId = settings.pageMode.name,
                 onSelect = { opt ->
                     onChange { it.copy(pageMode = ComicPageMode.valueOf(opt.id)) }

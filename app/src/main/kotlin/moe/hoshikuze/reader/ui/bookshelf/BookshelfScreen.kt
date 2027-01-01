@@ -43,6 +43,8 @@ import moe.hoshikuze.reader.ui.components.TopBarSlotSwap
 import moe.hoshikuze.reader.ui.components.TopBarSymbols
 import moe.hoshikuze.reader.ui.components.rememberTopBarTitleSwap
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
+import moe.hoshikuze.reader.ui.components.appTabRowWidth
+import moe.hoshikuze.reader.ui.components.rememberListColumns
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -69,6 +71,7 @@ import moe.hoshikuze.reader.ui.components.Dimens
 import moe.hoshikuze.reader.ui.components.settingsCardColor
 import moe.hoshikuze.reader.ui.components.settingsPageColor
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -233,6 +236,7 @@ fun BookshelfScreen(
     val haptic = LocalHapticFeedback.current
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val listColumns = rememberListColumns()
     var scrollTopOnReveal by remember { mutableStateOf(false) }
     LaunchedEffect(scrollTopOnReveal, books) {
         if (scrollTopOnReveal && books.any { it.hidden }) {
@@ -332,7 +336,8 @@ fun BookshelfScreen(
                     backdrop = null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = Dimens.gapS),
+                        .padding(vertical = Dimens.gapS)
+                        .appTabRowWidth(),
                     contentPadding = PaddingValues(horizontal = Dimens.gapM),
                     height = GlassTabRowDefaults.NeutralHeight,
                 )
@@ -529,52 +534,72 @@ fun BookshelfScreen(
                             }
                         }
                     }
-                    else -> LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pageScroll(),
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            start = Dimens.gapM,
-                            end = Dimens.gapM,
-                            top = topInset + contentTopGap,
-                            bottom = Dimens.gapXL + bottomInset,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
-                        overscrollEffect = null,
-                    ) {
-                        itemsIndexed(books, key = { _, book -> book.id }) { _, book ->
-                            Box(
-                                Modifier.animateItem(
-                                    fadeInSpec = if (motionOn) motion.defaultEffectsSpec() else null,
-                                    placementSpec = if (motionOn) motion.defaultSpatialSpec() else null,
-                                    fadeOutSpec = if (motionOn) motion.fastEffectsSpec() else null,
-                                ),
-                            ) {
-                                BookShelfListRow(
-                                    book = book,
-                                    selected = book.id in selected,
-                                    selectionMode = selectionMode,
-                                    onClick = { _ -> click(book) },
-                                    onLongClick = { longPress(book) },
-                                )
+                    else -> {
+                        val bookRows = remember(books, listColumns) { books.chunked(listColumns) }
+                        val comicRows = remember(shelfComics, listColumns) { shelfComics.chunked(listColumns) }
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pageScroll(),
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                start = Dimens.gapM,
+                                end = Dimens.gapM,
+                                top = topInset + contentTopGap,
+                                bottom = Dimens.gapXL + bottomInset,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                            overscrollEffect = null,
+                        ) {
+                            itemsIndexed(bookRows, key = { _, row -> "row-${row.first().id}" }) { _, row ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                                ) {
+                                    row.forEach { book ->
+                                        Box(
+                                            Modifier.weight(1f).animateItem(
+                                                fadeInSpec = if (motionOn) motion.defaultEffectsSpec() else null,
+                                                placementSpec = if (motionOn) motion.defaultSpatialSpec() else null,
+                                                fadeOutSpec = if (motionOn) motion.fastEffectsSpec() else null,
+                                            ),
+                                        ) {
+                                            BookShelfListRow(
+                                                book = book,
+                                                selected = book.id in selected,
+                                                selectionMode = selectionMode,
+                                                onClick = { _ -> click(book) },
+                                                onLongClick = { longPress(book) },
+                                            )
+                                        }
+                                    }
+                                    repeat(listColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
-                        }
-                        itemsIndexed(shelfComics, key = { _, comic -> "comic-${comic.id}" }) { _, comic ->
-                            Box(
-                                Modifier.animateItem(
-                                    fadeInSpec = if (motionOn) motion.defaultEffectsSpec() else null,
-                                    placementSpec = if (motionOn) motion.defaultSpatialSpec() else null,
-                                    fadeOutSpec = if (motionOn) motion.fastEffectsSpec() else null,
-                                ),
-                            ) {
-                                ComicShelfListRow(
-                                    comic = comic,
-                                    selected = BookshelfViewModel.COMIC_SELECTION_PREFIX + comic.id in selected,
-                                    selectionMode = selectionMode,
-                                    onClick = { clickComic(comic) },
-                                    onLongClick = { longPressComic(comic) },
-                                )
+                            itemsIndexed(comicRows, key = { _, row -> "comic-row-${row.first().id}" }) { _, row ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                                ) {
+                                    row.forEach { comic ->
+                                        Box(
+                                            Modifier.weight(1f).animateItem(
+                                                fadeInSpec = if (motionOn) motion.defaultEffectsSpec() else null,
+                                                placementSpec = if (motionOn) motion.defaultSpatialSpec() else null,
+                                                fadeOutSpec = if (motionOn) motion.fastEffectsSpec() else null,
+                                            ),
+                                        ) {
+                                            ComicShelfListRow(
+                                                comic = comic,
+                                                selected = BookshelfViewModel.COMIC_SELECTION_PREFIX + comic.id in selected,
+                                                selectionMode = selectionMode,
+                                                onClick = { clickComic(comic) },
+                                                onLongClick = { longPressComic(comic) },
+                                            )
+                                        }
+                                    }
+                                    repeat(listColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
                     }

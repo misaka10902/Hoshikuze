@@ -41,6 +41,7 @@ import moe.hoshikuze.reader.ui.components.LocalOverlayBackdrop
 import moe.hoshikuze.reader.ui.components.LocalOverlayBackdropRegistry
 import moe.hoshikuze.reader.ui.components.currentOverlayBackdrop
 import moe.hoshikuze.reader.ui.components.AppSurface
+import moe.hoshikuze.reader.ui.components.appTabRowWidth
 import moe.hoshikuze.reader.ui.components.Dimens
 import moe.hoshikuze.reader.ui.components.SectionActionButton
 import moe.hoshikuze.reader.ui.components.LocalDialogConfirm
@@ -161,7 +162,7 @@ private fun PaperColorDialog(
                     selectedIndex = target.ordinal,
                     onSelect = { target = PaperColorTarget.entries[it] },
                     backdrop = backdrop,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().appTabRowWidth(),
                     colors = GlassTabRowDefaults.primaryColors(),
                 )
                 ColorPickerControls(draft, choices, paletteSelected, onToggle = { paletteSelected = !paletteSelected })

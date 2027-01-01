@@ -70,6 +70,7 @@ fun AppBottomSheet(
     progressiveHeader: Boolean = false,
     immersive: Boolean = false,
     scrollOffset: (() -> Float)? = null,
+    renderInRootScaffold: Boolean = true,
     content: @Composable AppSheetScope.() -> Unit,
 ) {
     var show by remember { mutableStateOf(true) }
@@ -148,7 +149,7 @@ fun AppBottomSheet(
         insideMargin = DpSize(0.dp, 0.dp),
         outsideMargin = DpSize(0.dp, 0.dp),
         defaultWindowInsetsPadding = false,
-        renderInRootScaffold = false,
+        renderInRootScaffold = renderInRootScaffold,
         containerColor = backgroundColor,
         scrollOffset = { latestScrollOffset?.invoke() ?: scrollTracker.offset },
         onDismissRequest = { show = false },

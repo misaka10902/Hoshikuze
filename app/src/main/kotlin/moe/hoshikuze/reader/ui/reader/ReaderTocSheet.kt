@@ -66,6 +66,7 @@ import moe.hoshikuze.reader.ui.components.AppIcons
 import moe.hoshikuze.reader.ui.components.AppMenuItem
 import moe.hoshikuze.reader.ui.components.AppPopupAnchorBox
 import moe.hoshikuze.reader.ui.components.AppTextTabs
+import moe.hoshikuze.reader.ui.components.appTabRowWidth
 import moe.hoshikuze.reader.ui.components.ChapterListItem
 import moe.hoshikuze.reader.ui.components.Dimens
 import moe.hoshikuze.reader.ui.components.EmptyState
@@ -233,7 +234,8 @@ internal fun ReaderTocSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp),
+                        .padding(bottom = 12.dp)
+                        .appTabRowWidth(),
                 )
             } else {
                 AppTextTabs(
@@ -255,6 +257,7 @@ internal fun ReaderTocSheet(
         AppBottomSheet(
             onDismissRequest = onDismiss,
             title = "目录与书签",
+            renderInRootScaffold = false,
             progressiveHeader = true,
             immersive = true,
             scrollOffset = { scrollOffset() },

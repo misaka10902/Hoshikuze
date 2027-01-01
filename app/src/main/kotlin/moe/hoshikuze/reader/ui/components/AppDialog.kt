@@ -60,6 +60,7 @@ fun AppAlertDialog(
     bodyMaxHeight: Dp = Dimens.dialogBodyMaxHeight,
     onDismissWhileLoading: (() -> Unit)? = null,
     forceWindowDialog: Boolean = false,
+    renderInRootScaffold: Boolean = true,
     content: @Composable (ColumnScope.() -> Unit)? = null,
 ) {
     var show by remember { mutableStateOf(true) }
@@ -130,7 +131,7 @@ fun AppAlertDialog(
                 backgroundColor = GlassDialogDefaults.containerColor(),
                 enableWindowDim = true,
                 dimColor = GlassDialogDefaults.ScrimColor,
-                renderInRootScaffold = false,
+                renderInRootScaffold = renderInRootScaffold,
                 motion = DialogMotion.Glass,
                 surface = glassDialogSurface(overlayBackdrop),
                 onDismissRequest = requestDismiss,

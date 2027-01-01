@@ -47,6 +47,9 @@ fun PageInfoBar(
     spec: LayoutSpec,
     showRaisedHeader: Boolean,
     menuProgress: State<Float>,
+    pageLabelOverride: String? = null,
+    chapterTitleOverride: String? = null,
+    showSystemInfo: Boolean = true,
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -61,8 +64,8 @@ fun PageInfoBar(
     val showFooter = settings.hasVisibleFooter
     var time by remember { mutableStateOf(currentTime()) }
     var battery by remember(context) { mutableStateOf<BatteryState?>(null) }
-    DisposableEffect(context, showFooter) {
-        if (!showFooter) return@DisposableEffect onDispose {}
+    DisposableEffect(context, showFooter, showSystemInfo) {
+        if (!showFooter || !showSystemInfo) return@DisposableEffect onDispose {}
         time = currentTime()
         val timeReceiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
@@ -92,7 +95,7 @@ fun PageInfoBar(
             context.unregisterReceiver(batteryReceiver)
         }
     }
-    val pageLabel = "${pageUi.pageInChapter + 1} / ${pageUi.pageCount}"
+    val pageLabel = pageLabelOverride ?: "${pageUi.pageInChapter + 1} / ${pageUi.pageCount}"
     val batteryIconSize = with(density) { (footerStyle.fontSize * 1.7f).toDp() }
     val marginLeft = with(density) { spec.marginLeftPx.toDp() }
     val marginRight = with(density) { spec.marginRightPx.toDp() }
@@ -117,7 +120,7 @@ fun PageInfoBar(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    text = pageUi.chapterTitle,
+                    text = chapterTitleOverride ?: pageUi.chapterTitle,
                     color = footerColor,
                     style = footerStyle,
                     maxLines = 1,
@@ -138,27 +141,29 @@ fun PageInfoBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.CenterStart),
                 )
-                Text(
-                    text = time,
-                    color = footerColor,
-                    style = footerNumStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-                Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    battery?.let {
-                        BatteryIcon(it, footerColor, batteryIconSize)
-                        Spacer(Modifier.width(Dimens.gapXS))
-                        Text(
-                            text = "${it.percent}%",
-                            color = footerColor,
-                            style = footerNumStyle,
-                            maxLines = 1,
-                        )
+                if (showSystemInfo) {
+                    Text(
+                        text = time,
+                        color = footerColor,
+                        style = footerNumStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        battery?.let {
+                            BatteryIcon(it, footerColor, batteryIconSize)
+                            Spacer(Modifier.width(Dimens.gapXS))
+                            Text(
+                                text = "${it.percent}%",
+                                color = footerColor,
+                                style = footerNumStyle,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

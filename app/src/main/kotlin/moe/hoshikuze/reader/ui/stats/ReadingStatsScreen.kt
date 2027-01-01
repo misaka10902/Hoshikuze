@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import moe.hoshikuze.reader.ui.components.AppIcons
+import moe.hoshikuze.reader.ui.components.appTabRowWidth
 import moe.hoshikuze.reader.ui.components.AppScaffold
 import moe.hoshikuze.reader.ui.components.AppTopBar
 import moe.hoshikuze.reader.ui.components.BookCover
@@ -56,11 +57,14 @@ import moe.hoshikuze.reader.ui.components.cardMargin
 import moe.hoshikuze.reader.ui.components.horizontalOnly
 import moe.hoshikuze.reader.ui.components.pageScroll
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
+import moe.hoshikuze.reader.ui.components.rememberWindowSizeDp
+import moe.hoshikuze.reader.ui.components.isWideWindow
 import moe.hoshikuze.reader.ui.components.settingsCardColor
 import moe.hoshikuze.reader.ui.components.settingsPageColor
 import moe.hoshikuze.reader.ui.theme.AppShapes
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
@@ -126,6 +130,7 @@ private fun StatsContent(
 ) {
     val s = ui.summary
     val chartBackdrop = rememberLayerBackdrop()
+    val wide = isWideWindow(rememberWindowSizeDp())
     CompositionLocalProvider(LocalSettingsLayout provides true) {
         Column(
             Modifier
@@ -135,54 +140,116 @@ private fun StatsContent(
                 .verticalScroll(rememberScrollState(), overscrollEffect = null)
                 .padding(top = padding.calculateTopPadding() + 4.dp, bottom = Dimens.gapXL + padding.calculateBottomPadding()),
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = cardMargin(), end = cardMargin(), top = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
-            ) {
-                StatTile("今天", s.todayMillis, Modifier.weight(1f))
-                StatTile("本周", s.weekMillis, Modifier.weight(1f))
-                StatTile("累计", s.totalMillis, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(Dimens.settingsSectionGap))
-            GlassSegmentedTabRow(
-                tabs = StatsRange.entries.map { it.label },
-                selectedIndex = ui.range.ordinal,
-                onSelect = { onSelectRange(StatsRange.entries[it]) },
-                backdrop = chartBackdrop,
-                surfaceAlpha = 0f,
-                shadow = null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = cardMargin()),
-            )
-            SettingsSectionSpacer()
-            Card(
-                modifier = Modifier.padding(horizontal = cardMargin()),
-                cornerRadius = AppShapes.radiusLarge,
-                colors = CardDefaults.defaultColors(color = settingsCardColor()),
-            ) {
-                ReadingHeatmap(
-                    daily = ui.rangeSummary.daily,
-                    today = ui.today,
-                    from = ui.from,
-                    modifier = Modifier.padding(Dimens.gapL),
+            if (wide) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = cardMargin(), end = cardMargin(), top = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
+                ) {
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                    ) {
+                        StatTile("今天", s.todayMillis, Modifier.fillMaxWidth())
+                        StatTile("本周", s.weekMillis, Modifier.fillMaxWidth())
+                        StatTile("累计", s.totalMillis, Modifier.fillMaxWidth())
+                        GlassSegmentedTabRow(
+                            tabs = StatsRange.entries.map { it.label },
+                            selectedIndex = ui.range.ordinal,
+                            onSelect = { onSelectRange(StatsRange.entries[it]) },
+                            backdrop = chartBackdrop,
+                            surfaceAlpha = 0f,
+                            shadow = null,
+                            modifier = Modifier.fillMaxWidth().appTabRowWidth(),
+                        )
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = AppShapes.radiusLarge,
+                            colors = CardDefaults.defaultColors(color = settingsCardColor()),
+                        ) {
+                            ReadingHeatmap(
+                                daily = ui.rangeSummary.daily,
+                                today = ui.today,
+                                from = ui.from,
+                                modifier = Modifier.padding(Dimens.gapL),
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        if (ui.topBooks.isNotEmpty()) {
+                            SmallTitle(
+                                text = "阅读排行",
+                                modifier = Modifier.fillMaxWidth(),
+                                insideMargin = PaddingValues(
+                                    start = 0.dp,
+                                    end = 0.dp,
+                                    top = Dimens.settingsTitleVertical,
+                                    bottom = Dimens.settingsTitleVertical,
+                                ),
+                            )
+                            ui.topBooks.forEachIndexed { index, book ->
+                                RankingBookRow(
+                                    book,
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (index == 0) 0.dp else Dimens.gapXS, bottom = Dimens.gapXS),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = cardMargin(), end = cardMargin(), top = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.gapS),
+                ) {
+                    StatTile("今天", s.todayMillis, Modifier.weight(1f))
+                    StatTile("本周", s.weekMillis, Modifier.weight(1f))
+                    StatTile("累计", s.totalMillis, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(Dimens.settingsSectionGap))
+                GlassSegmentedTabRow(
+                    tabs = StatsRange.entries.map { it.label },
+                    selectedIndex = ui.range.ordinal,
+                    onSelect = { onSelectRange(StatsRange.entries[it]) },
+                    backdrop = chartBackdrop,
+                    surfaceAlpha = 0f,
+                    shadow = null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = cardMargin())
+                        .appTabRowWidth(),
                 )
-            }
-            if (ui.topBooks.isNotEmpty()) {
                 SettingsSectionSpacer()
-                SectionHeader("阅读排行")
-                ui.topBooks.forEachIndexed { index, book ->
-                    RankingBookRow(
-                        book,
-                        Modifier.padding(
-                            start = cardMargin(),
-                            end = cardMargin(),
-                            top = if (index == 0) 0.dp else Dimens.gapXS,
-                            bottom = Dimens.gapXS,
-                        ),
+                Card(
+                    modifier = Modifier.padding(horizontal = cardMargin()),
+                    cornerRadius = AppShapes.radiusLarge,
+                    colors = CardDefaults.defaultColors(color = settingsCardColor()),
+                ) {
+                    ReadingHeatmap(
+                        daily = ui.rangeSummary.daily,
+                        today = ui.today,
+                        from = ui.from,
+                        modifier = Modifier.padding(Dimens.gapL),
                     )
+                }
+                if (ui.topBooks.isNotEmpty()) {
+                    SettingsSectionSpacer()
+                    SectionHeader("阅读排行")
+                    ui.topBooks.forEachIndexed { index, book ->
+                        RankingBookRow(
+                            book,
+                            Modifier.padding(
+                                start = cardMargin(),
+                                end = cardMargin(),
+                                top = if (index == 0) 0.dp else Dimens.gapXS,
+                                bottom = Dimens.gapXS,
+                            ),
+                        )
+                    }
                 }
             }
         }

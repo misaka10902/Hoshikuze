@@ -26,8 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,6 +68,7 @@ import moe.hoshikuze.reader.ui.components.rememberTopBarTitleSwap
 import moe.hoshikuze.reader.ui.components.horizontalOnly
 import moe.hoshikuze.reader.ui.components.pageScroll
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
+import moe.hoshikuze.reader.ui.components.rememberListColumns
 import moe.hoshikuze.reader.ui.components.settingsCardColor
 import moe.hoshikuze.reader.ui.components.settingsPageColor
 import moe.hoshikuze.reader.ui.components.sinkOnPress
@@ -117,6 +119,7 @@ fun ComicDownloadsScreen(
     val haptic = LocalHapticFeedback.current
     val pageColor = settingsPageColor()
     val topBarScroll = rememberAppTopBarScroll()
+    val listColumns = rememberListColumns()
     AppScaffold(
         topBarScroll = topBarScroll,
         containerColor = pageColor,
@@ -176,7 +179,8 @@ fun ComicDownloadsScreen(
                     .pageScroll(),
             )
         } else {
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(listColumns),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding.horizontalOnly())

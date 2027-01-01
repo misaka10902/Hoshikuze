@@ -12,22 +12,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
@@ -40,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,6 +62,7 @@ import moe.hoshikuze.reader.ui.components.SectionHeader
 import moe.hoshikuze.reader.ui.components.animationsEnabled
 import moe.hoshikuze.reader.ui.components.groupedCardItem
 import moe.hoshikuze.reader.ui.components.pageScroll
+import moe.hoshikuze.reader.ui.components.rememberListColumns
 import moe.hoshikuze.reader.ui.components.sinkOnPress
 import moe.hoshikuze.reader.ui.theme.AppTheme
 import top.yukonga.miuix.kmp.basic.Icon
@@ -91,16 +88,13 @@ fun SearchScreen(
     CollectMessages(viewModel.messages)
     var confirmClearHistory by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(SearchTab.COMIC.ordinal) }
-    val historyListState = rememberLazyListState()
+    val historyListState = rememberLazyGridState()
     val gridState = rememberLazyGridState()
-    val density = LocalDensity.current
-    val topInsets = WindowInsets.statusBars
-    val topInset = with(density) { topInsets.getTop(density).toDp() }
+    val metrics = rememberSearchOverlayMetrics()
     val searchBarPadding = GlassSearchOverlayDefaults.VerticalPadding
     val searchResultTopPadding = 12.dp
     val tabRowHeight = GlassTabRowDefaults.NeutralHeight + Dimens.gapS * 2
-    val searchContentTop = topInset + GlassSearchOverlayDefaults.BarHeight +
-        searchBarPadding * 2
+    val searchContentTop = metrics.contentTop
     val resultTop = searchContentTop + tabRowHeight
     val keyword = normalizeSearchMatch(state.query)
     val queryField: TextFieldState = rememberTextFieldState()
@@ -122,7 +116,6 @@ fun SearchScreen(
         onDismissRequest = onDismissRequest,
         scrollMaterialThreshold = searchBarPadding + searchResultTopPadding,
         label = "搜索书名或作者",
-        topInsets = topInsets,
         queryField = queryField,
         scrollOffset = {
             if (keyword.isEmpty()) {
@@ -157,7 +150,9 @@ fun SearchScreen(
                 )
             },
             label = "searchContentFade",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = metrics.contentStart, end = metrics.contentEnd),
         ) { showHistory ->
             if (showHistory) {
                 var lastHistory by remember { mutableStateOf(state.history) }
@@ -172,7 +167,7 @@ fun SearchScreen(
                     SearchHistory(
                         history = if (state.history.isNotEmpty()) state.history else lastHistory,
                         listState = historyListState,
-                        contentPadding = PaddingValues(top = searchContentTop, bottom = Dimens.gapL),
+                        contentPadding = PaddingValues(top = searchContentTop, bottom = Dimens.gapL + metrics.bottomInset),
                         onSelect = { word ->
                             queryField.edit { replace(0, length, word) }
                             viewModel.searchFromHistory(word)
@@ -196,6 +191,7 @@ fun SearchScreen(
                                 gridState,
                                 Modifier.fillMaxSize(),
                                 topPadding = resultTop + Dimens.gapM,
+                                bottomPadding = Dimens.gapL + metrics.bottomInset,
                             ) {
                                 items(books, key = { it.id }) { book ->
                                     SearchResultCell(
@@ -222,6 +218,7 @@ fun SearchScreen(
                             gridState,
                             Modifier.fillMaxSize(),
                             topPadding = resultTop + Dimens.gapM,
+                            bottomPadding = Dimens.gapL + metrics.bottomInset,
                         ) {
                             items(comics.comics, key = { it.id }) { comic ->
                                 SearchResultCell(
@@ -267,19 +264,21 @@ fun SearchScreen(
 @Composable
 private fun SearchHistory(
     history: List<String>,
-    listState: LazyListState,
+    listState: LazyGridState,
     contentPadding: PaddingValues,
     onSelect: (String) -> Unit,
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
 ) {
-    LazyColumn(
+    val columns = rememberListColumns()
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
         state = listState,
         modifier = Modifier.fillMaxSize().pageScroll(),
         contentPadding = contentPadding,
         overscrollEffect = null,
     ) {
-        item(key = "history-header") {
+        item(key = "history-header", span = { GridItemSpan(maxLineSpan) }) {
             SectionHeader(
                 "搜索历史",
                 trailing = { SectionActionButton("清空", onClick = onClear) },
@@ -294,7 +293,7 @@ private fun SearchHistory(
                         placementSpec = if (animationsEnabled()) AppTheme.motionScheme.defaultSpatialSpec() else null,
                         fadeOutSpec = if (animationsEnabled()) AppTheme.motionScheme.fastEffectsSpec() else null,
                     )
-                    .groupedCardItem(index, history.size),
+                    .then(if (columns > 1) Modifier.groupedCardItem(0, 1) else Modifier.groupedCardItem(index, history.size)),
                 contentPadding = ContentListDefaults.MediaPadding,
                 leadingContent = {
                     Icon(AppIcons.Recent, contentDescription = null, Modifier.size(SearchIconSize))
@@ -319,6 +318,7 @@ private fun SearchResultGrid(
     state: LazyGridState,
     modifier: Modifier = Modifier,
     topPadding: Dp,
+    bottomPadding: Dp = Dimens.gapL,
     content: LazyGridScope.() -> Unit,
 ) {
     LazyVerticalGrid(
@@ -329,7 +329,7 @@ private fun SearchResultGrid(
             start = Dimens.gapM,
             end = Dimens.gapM,
             top = topPadding,
-            bottom = Dimens.gapL,
+            bottom = bottomPadding,
         ),
         horizontalArrangement = Arrangement.spacedBy(Dimens.gapM),
         verticalArrangement = Arrangement.spacedBy(Dimens.gapM),

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.hoshikuze.reader.data.comic.ComicAuthor
@@ -52,6 +55,7 @@ import moe.hoshikuze.reader.ui.components.BookIntro
 import moe.hoshikuze.reader.ui.components.ChapterGridRow
 import moe.hoshikuze.reader.ui.components.CHAPTER_GRID_COLUMNS
 import moe.hoshikuze.reader.ui.components.DetailHeaderCard
+import moe.hoshikuze.reader.ui.components.DetailHeaderPill
 import moe.hoshikuze.reader.ui.components.Dimens
 import moe.hoshikuze.reader.ui.components.EmptyState
 import moe.hoshikuze.reader.ui.components.EmptyStateKind
@@ -60,17 +64,24 @@ import moe.hoshikuze.reader.ui.components.LoadingState
 import moe.hoshikuze.reader.ui.components.PrimaryButton
 import moe.hoshikuze.reader.ui.components.LocalAppSheetTopInset
 import moe.hoshikuze.reader.ui.components.LocalSheetContentBottomInset
+import moe.hoshikuze.reader.ui.components.LocalRailContentInset
 import moe.hoshikuze.reader.ui.components.SectionHeader
 import moe.hoshikuze.reader.ui.components.SettingBlock
 import moe.hoshikuze.reader.ui.components.SettingCard
 import moe.hoshikuze.reader.ui.components.TocOrderButton
+import moe.hoshikuze.reader.ui.components.WideDetailLayout
 import moe.hoshikuze.reader.ui.components.TopBarGlassAction
 import moe.hoshikuze.reader.ui.components.TopBarIconRow
 import moe.hoshikuze.reader.ui.components.TopBarSymbols
 import moe.hoshikuze.reader.ui.components.cardMargin
 import moe.hoshikuze.reader.ui.components.horizontalOnly
+import moe.hoshikuze.reader.ui.components.isPhoneLandscape
+import moe.hoshikuze.reader.ui.components.isTabletPortrait
+import moe.hoshikuze.reader.ui.components.isWideWindow
 import moe.hoshikuze.reader.ui.components.pageScroll
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
+import moe.hoshikuze.reader.ui.components.rememberWindowSizeDp
+import moe.hoshikuze.reader.ui.components.responsiveColumnCount
 import moe.hoshikuze.reader.ui.components.rememberBarBlurDeferral
 import moe.hoshikuze.reader.ui.components.settingsCardColor
 import moe.hoshikuze.reader.ui.components.settingsPageColor
@@ -97,13 +108,35 @@ fun ComicDetailScreen(
     val scroll = rememberLazyListState()
     val topBarScroll = rememberAppTopBarScroll()
     var showDownloadSheet by remember { mutableStateOf(false) }
-    var showAuthorPicker by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
     val detail = state.detail
     val chapters = detail?.chapters.orEmpty()
     var tocReversed by rememberSaveable { mutableStateOf(false) }
     val shownChapters = remember(chapters, tocReversed) { if (tocReversed) chapters.asReversed() else chapters }
-    val chapterRows = remember(shownChapters) { shownChapters.chunked(CHAPTER_GRID_COLUMNS) }
+    val windowSize = rememberWindowSizeDp()
+    val wide = isWideWindow(windowSize)
+    val phoneLandscape = isPhoneLandscape(windowSize)
+    val tabletPortrait = isTabletPortrait(windowSize)
+    val split = wide || tabletPortrait
+    val unifiedScroll = phoneLandscape || tabletPortrait
+    val tallLeft = split && !unifiedScroll
+    val railInset = LocalRailContentInset.current()
+    val chapterPaneWidth = if (split) {
+        (windowSize.width - railInset) * (if (tabletPortrait) 0.5f else 2f / 3f)
+    } else {
+        windowSize.width
+    }
+    val chapterColumns = remember(chapterPaneWidth) {
+        responsiveColumnCount(
+            availableWidth = chapterPaneWidth,
+            horizontalPadding = 24.dp,
+            minimumCellWidth = 120.dp,
+            spacing = 8.dp,
+            minimumColumns = CHAPTER_GRID_COLUMNS,
+            maximumColumns = 6,
+        )
+    }
+    val chapterRows = remember(shownChapters, chapterColumns) { shownChapters.chunked(chapterColumns) }
     val resumeChapter = state.progress?.let { record -> chapters.firstOrNull { it.id == record.chapterId } }
     val firstChapter = chapters.firstOrNull()
     val resuming = resumeChapter != null
@@ -135,30 +168,36 @@ fun ComicDetailScreen(
                 emptyStateForError(state.error, EmptyStateKind.BookNotFound),
                 modifier = Modifier.padding(padding),
             )
-            else -> LazyColumn(
-                Modifier.fillMaxSize().padding(padding.horizontalOnly()).pageScroll(),
-                state = scroll,
-                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
-                overscrollEffect = null,
-            ) {
-                item(key = "header") {
+            else -> {
+                val header: @Composable (Dp) -> Unit = { topPadding ->
                     Column(
                         Modifier
-                            .padding(top = padding.calculateTopPadding() + Dimens.screenPadding),
+                            .then(if (tallLeft) Modifier.fillMaxHeight() else Modifier)
+                            .padding(top = topPadding),
                         verticalArrangement = Arrangement.spacedBy(Dimens.gapM),
                     ) {
                         DetailHeaderCard(
                             title = detail.title,
-                            author = detail.authors.joinToString(" / ") { it.name }.takeIf { it.isNotBlank() },
-                            categories = detail.tags,
                             coverModel = detail.coverUrl.takeIf { it.isNotBlank() },
                             coverHeaders = CopyMangaImageHeaders,
-                            updateText = formatComicUpdateDate(detail.updatedAt)?.let { "最近更新 $it" },
-                            onAuthorClick = when {
-                                detail.authors.size > 1 -> { { showAuthorPicker = true } }
-                                detail.authors.size == 1 -> { { onOpenAuthor(detail.authors.first()) } }
-                                else -> null
+                            authors = detail.authors.map { author ->
+                                DetailHeaderPill(
+                                    text = author.name,
+                                    emphasized = true,
+                                    onClick = { onOpenAuthor(author) },
+                                )
                             },
+                            info = buildList {
+                                add(DetailHeaderPill("拷贝漫画"))
+                                detail.views?.let { add(DetailHeaderPill("${it}次观看")) }
+                                formatComicUpdateDate(detail.updatedAt)?.let {
+                                    add(DetailHeaderPill("最近更新 $it"))
+                                }
+                            },
+                            categories = detail.tags,
+                            wide = split,
+                            fillHeight = tallLeft,
+                            modifier = if (tallLeft) Modifier.weight(1f) else Modifier,
                         )
                         Column(
                             Modifier.fillMaxWidth().padding(horizontal = cardMargin()),
@@ -220,51 +259,88 @@ fun ComicDetailScreen(
                         }
                     }
                 }
-                if (detail.description.isNotBlank()) {
-                    item(key = "intro-header") { SectionHeader("简介", topPadding = Dimens.screenPadding) }
-                    item(key = "intro") {
-                        SettingCard(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = cardMargin()),
-                        ) {
-                            SettingBlock {
-                                BookIntro(
-                                    detail.description,
-                                    showTitle = false,
-                                    bodyColor = MiuixTheme.colorScheme.onSurfaceContainer,
-                                )
+                val sections: LazyListScope.() -> Unit = {
+                    if (detail.description.isNotBlank()) {
+                        item(key = "intro") { ComicIntroSection(detail.description, Dimens.screenPadding) }
+                    }
+                    item(key = "toc-header") {
+                        ComicTocHeader(
+                            chapterCount = detail.chapters.size,
+                            reversed = tocReversed,
+                            onToggle = { tocReversed = !tocReversed },
+                            topPadding = Dimens.screenPadding,
+                        )
+                    }
+                    itemsIndexed(chapterRows, key = { _, row -> "comic-toc-${row.first().id}" }) { _, row ->
+                        ChapterGridRow(
+                            items = row,
+                            columns = chapterColumns,
+                            title = { it.name.ifBlank { "第${it.number + 1}话" } },
+                            highlighted = { it.id == resumeChapter?.id },
+                            downloaded = { it.id in downloadedIds },
+                            onClick = { onRead(it.id) },
+                            modifier = Modifier.padding(horizontal = DETAIL_TOC_CARD_MARGIN, vertical = Dimens.gapXS),
+                        )
+                    }
+                    item(key = "bottom") { Spacer(Modifier.height(Dimens.gapXL)) }
+                }
+                if (split) {
+                    WideDetailLayout(
+                        topInset = padding.calculateTopPadding(),
+                        bottomInset = padding.calculateBottomPadding(),
+                        modifier = Modifier.fillMaxSize().padding(padding.horizontalOnly()),
+                        unifiedScroll = unifiedScroll,
+                        rightWeight = if (tabletPortrait) 1f else 2f,
+                        left = { header(0.dp) },
+                        right = {
+                            if (unifiedScroll) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    if (detail.description.isNotBlank()) {
+                                        ComicIntroSection(detail.description, 0.dp)
+                                    }
+                                    ComicTocHeader(
+                                        chapterCount = detail.chapters.size,
+                                        reversed = tocReversed,
+                                        onToggle = { tocReversed = !tocReversed },
+                                        topPadding = if (detail.description.isNotBlank()) Dimens.screenPadding else 0.dp,
+                                    )
+                                    ComicChapterRows(
+                                        rows = chapterRows,
+                                        columns = chapterColumns,
+                                        resumeChapterId = resumeChapter?.id,
+                                        downloadedIds = downloadedIds,
+                                        onOpen = onRead,
+                                    )
+                                    Spacer(Modifier.height(Dimens.gapXL))
+                                }
+                            } else {
+                                LazyColumn(
+                                    Modifier.fillMaxSize().pageScroll(),
+                                    state = scroll,
+                                    contentPadding = PaddingValues(
+                                        top = padding.calculateTopPadding(),
+                                        bottom = padding.calculateBottomPadding(),
+                                    ),
+                                    overscrollEffect = null,
+                                ) {
+                                    sections()
+                                }
                             }
-                        }
+                        },
+                    )
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxSize().padding(padding.horizontalOnly()).pageScroll(),
+                        state = scroll,
+                        contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
+                        overscrollEffect = null,
+                    ) {
+                        item(key = "header") { header(padding.calculateTopPadding() + Dimens.screenPadding) }
+                        sections()
                     }
                 }
-                item(key = "toc-header") {
-                    SectionHeader(
-                        "共${detail.chapters.size}章",
-                        topPadding = Dimens.screenPadding,
-                        trailing = if (chapters.size > 1) {
-                            { TocOrderButton(reversed = tocReversed, onToggle = { tocReversed = !tocReversed }) }
-                        } else null,
-                    )
-                }
-                itemsIndexed(chapterRows, key = { _, row -> "comic-toc-${row.first().id}" }) { _, row ->
-                    ChapterGridRow(
-                        items = row,
-                        title = { it.name.ifBlank { "第${it.number + 1}话" } },
-                        highlighted = { it.id == resumeChapter?.id },
-                        downloaded = { it.id in downloadedIds },
-                        onClick = { onRead(it.id) },
-                        modifier = Modifier.padding(horizontal = DETAIL_TOC_CARD_MARGIN, vertical = Dimens.gapXS),
-                    )
-                }
-                item(key = "bottom") { Spacer(Modifier.height(Dimens.gapXL)) }
             }
         }
-    }
-    if (showAuthorPicker && detail != null) {
-        AuthorPickerSheet(
-            authors = detail.authors,
-            onDismiss = { showAuthorPicker = false },
-            onPick = onOpenAuthor,
-        )
     }
     if (showComments && detail != null) {
         ComicCommentsSheet(
@@ -279,6 +355,56 @@ fun ComicDetailScreen(
             isDownloaded = viewModel::isDownloaded,
             onDismiss = { showDownloadSheet = false },
             onConfirm = { picked -> viewModel.download(picked) },
+        )
+    }
+}
+@Composable
+private fun ComicIntroSection(description: String, topPadding: Dp) {
+    SectionHeader("简介", topPadding = topPadding)
+    SettingCard(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = cardMargin()),
+    ) {
+        SettingBlock {
+            BookIntro(
+                description,
+                showTitle = false,
+                bodyColor = MiuixTheme.colorScheme.onSurfaceContainer,
+            )
+        }
+    }
+}
+@Composable
+private fun ComicTocHeader(
+    chapterCount: Int,
+    reversed: Boolean,
+    onToggle: () -> Unit,
+    topPadding: Dp,
+) {
+    SectionHeader(
+        "共${chapterCount}章",
+        topPadding = topPadding,
+        trailing = if (chapterCount > 1) {
+            { TocOrderButton(reversed = reversed, onToggle = onToggle) }
+        } else null,
+    )
+}
+@Composable
+private fun ComicChapterRows(
+    rows: List<List<ComicChapter>>,
+    columns: Int,
+    resumeChapterId: String?,
+    downloadedIds: Set<String>,
+    onOpen: (String) -> Unit,
+) {
+    rows.forEach { row ->
+        ChapterGridRow(
+            items = row,
+            columns = columns,
+            title = { it.name.ifBlank { "第${it.number + 1}话" } },
+            highlighted = { it.id == resumeChapterId },
+            downloaded = { it.id in downloadedIds },
+            onClick = { onOpen(it.id) },
+            modifier = Modifier.padding(horizontal = DETAIL_TOC_CARD_MARGIN, vertical = Dimens.gapXS),
         )
     }
 }

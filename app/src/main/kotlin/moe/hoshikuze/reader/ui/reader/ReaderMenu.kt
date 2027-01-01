@@ -90,6 +90,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import moe.hoshikuze.reader.ui.components.Dimens
+import moe.hoshikuze.reader.ui.components.appTabRowWidth
+import moe.hoshikuze.reader.ui.components.isLandscapeWindow
+import moe.hoshikuze.reader.ui.components.rememberWindowSizeDp
 import moe.hoshikuze.reader.ui.components.LocalAppSheetTopInset
 import moe.hoshikuze.reader.ui.components.LocalSheetContentBottomInset
 import moe.hoshikuze.reader.ui.components.settingsCardColor
@@ -395,6 +398,7 @@ private fun ReaderSettingsSheet(
             onDismissRequest = onDismissFinished,
             modifier = Modifier.heightIn(max = sheetMaxHeight),
             title = "阅读设置",
+            renderInRootScaffold = false,
             progressiveHeader = true,
             immersive = true,
             scrollOffset = { scrollStates[pagerState.currentPage].value.toFloat() },
@@ -427,7 +431,8 @@ private fun ReaderSettingsSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
+                            .padding(bottom = 12.dp)
+                            .appTabRowWidth(),
                     )
                 } else {
                     AppTextTabs(
@@ -492,6 +497,7 @@ private fun ReaderSettingsSheet(
             AppAlertDialog(
                 onDismissRequest = { showResetDialog = false },
                 title = "重置",
+                renderInRootScaffold = false,
                 text = "是否确定重置所有阅读设置？",
                 confirmText = "确定",
                 dismissText = "取消",
@@ -545,10 +551,16 @@ private fun CommonSettingsPage(
             )
         }
     }
+    val landscape = isLandscapeWindow(rememberWindowSizeDp())
+    val flipChoices = if (landscape) {
+        FLIP_ANIMATION_CHOICES.filterNot { it == FlipAnimation.SCROLL }
+    } else {
+        FLIP_ANIMATION_CHOICES
+    }
     ReaderGroup(title = "翻页") {
         SpinnerSettingRow(
             title = "翻页方式",
-            options = FLIP_ANIMATION_CHOICES.map { PickerOption(it.name, it.label) },
+            options = flipChoices.map { PickerOption(it.name, it.label) },
             selectedId = settings.flipAnimation.name,
             onSelect = { option -> onUpdate(settings.copy(flipAnimation = FlipAnimation.valueOf(option.id))) },
             position = SettingGroupPosition.First,

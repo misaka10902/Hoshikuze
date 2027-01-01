@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,6 +48,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalHapticFeedback
 import moe.hoshikuze.reader.core.model.LinkTarget
 import moe.hoshikuze.reader.reader.render.PageAnnotationHit
+import moe.hoshikuze.reader.reader.render.PageCanvas
 import moe.hoshikuze.reader.reader.render.TextSelection
 import moe.hoshikuze.reader.reader.render.SelectionEnd
 import moe.hoshikuze.reader.reader.render.moveSelectionEnd
@@ -103,6 +106,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import moe.hoshikuze.reader.ui.components.Dimens
+import moe.hoshikuze.reader.ui.components.isLandscapeWindow
+import moe.hoshikuze.reader.ui.components.rememberWindowSizeDp
 import moe.hoshikuze.reader.ui.theme.AppShapes
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
@@ -163,8 +168,14 @@ internal fun ReaderScreen(
     val app = MiuixTheme.colorScheme
     val lightApp = app.surface.luminance() > 0.5f
     val bookmarkAccent = paperAccent(Color(session.settings.theme.background), app.primary)
+    val windowSize = rememberWindowSizeDp()
+    val displaySession = if (isLandscapeWindow(windowSize) && session.settings.flipAnimation == FlipAnimation.SCROLL) {
+        session.copy(settings = session.settings.copy(flipAnimation = FlipAnimation.NONE))
+    } else {
+        session
+    }
     ReaderOverlayHost(session.settings) {
-        ReaderScreenContent(bookId, orientation, onExit, viewModel, session, lightApp, bookmarkAccent)
+        ReaderScreenContent(bookId, orientation, onExit, viewModel, displaySession, lightApp, bookmarkAccent)
     }
 }
 @Composable
@@ -216,7 +227,7 @@ private fun ReaderScreenContent(
     val textMatch by viewModel.textMatch.collectAsStateWithLifecycle()
     val searchDestination by viewModel.textSearchDestination.collectAsStateWithLifecycle()
     val onSearchResultPage = searchDestination?.isOnPage(pageUi.page?.spec) == true
-    val scrollState = remember(bookId, session.settings.flipAnimation) { ScrollPageState() }
+    val scrollState = remember(bookId) { ScrollPageState() }
     val bookmarks = rememberReaderBookmarks(viewModel, pageUi, overlay, scrollState)
     val landing = bookmarkHighlight(
         viewModel, pageUi.page?.spec, scrollState,
@@ -275,6 +286,8 @@ private fun ReaderScreenContent(
     LaunchedEffect(effectiveDark) { viewModel.setDarkActive(effectiveDark) }
     val view = LocalView.current
     val windowSize = LocalWindowInfo.current.containerSize
+    val windowDp = rememberWindowSizeDp()
+    val dualPage = isLandscapeWindow(windowDp) && session.settings.flipAnimation != FlipAnimation.SCROLL
     val rootInsets = remember(view, windowSize) { ViewCompat.getRootWindowInsets(view) }
     val seed = rootInsets?.getInsets(WindowInsetsCompat.Type.displayCutout())
     val live = WindowInsets.displayCutout
@@ -302,7 +315,7 @@ private fun ReaderScreenContent(
     val infoLineHeight = pageInfoTextStyle().lineHeight
     val s = session.settings
     val spec = remember(
-        viewport, s.fontSizeSp, s.titleScale, s.fontId, s.lineSpacingMult, s.paragraphSpacingEm,
+        viewport, dualPage, s.fontSizeSp, s.titleScale, s.fontId, s.lineSpacingMult, s.paragraphSpacingEm,
         s.marginHorizontalDp, s.marginVerticalDp, s.firstLineIndentEm, s.justify, s.letterSpacingEm,
         s.bodyFontWeight, s.showImages, s.showStatusBar, s.usesRaisedHeader,
         s.hasVisibleHeader, s.hasVisibleFooter,
@@ -311,7 +324,8 @@ private fun ReaderScreenContent(
     ) {
         if (viewport.width <= 0 || viewport.height <= 0) null
         else buildLayoutSpec(
-            viewport, session.settings, density, cutout, infoLineHeight,
+            if (dualPage) IntSize(viewport.width / 2, viewport.height) else viewport,
+            session.settings, density, cutout, infoLineHeight,
             statusArea, layoutDirection,
         )
     }
@@ -589,6 +603,87 @@ private fun ReaderScreenContent(
                         )
                         PageInfoBar(pageUi, session, layout, showRaisedHeader, menuProgress)
                         SelectionHandles(selectionHandles, Color(session.settings.theme.textColor), Modifier.matchParentSize())
+                    }
+                }
+                dualPage -> {
+                    val gesturesEnabled = !overlay.menuVisible && !overlay.readerSheetOpen &&
+                        !menuSheetOpen && !showTextSearch
+                    Box(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                PageCanvas(
+                                    page = pageUi.page,
+                                    layout = layout,
+                                    theme = session.settings.theme,
+                                    modifier = Modifier.fillMaxSize(),
+                                    selection = readingHighlight,
+                                    showBookTextColor = session.settings.showBookTextColor,
+                                )
+                                PageInfoBar(
+                                    pageUi,
+                                    session,
+                                    layout,
+                                    showRaisedHeader,
+                                    menuProgress,
+                                    showSystemInfo = false,
+                                )
+                            }
+                            val rightPage = pageUi.nextPage
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                if (rightPage != null) {
+                                    PageCanvas(
+                                        page = rightPage,
+                                        layout = layout,
+                                        theme = session.settings.theme,
+                                        modifier = Modifier.fillMaxSize(),
+                                        showBookTextColor = session.settings.showBookTextColor,
+                                    )
+                                    PageInfoBar(
+                                        pageUi,
+                                        session,
+                                        layout,
+                                        showRaisedHeader,
+                                        menuProgress,
+                                        pageLabelOverride = "${rightPage.spec.pageIndexInChapter + 1} / ${pageUi.pageCount}",
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .pointerInput(gesturesEnabled) {
+                                    if (!gesturesEnabled) return@pointerInput
+                                    detectTapGestures { offset ->
+                                        val w = size.width.toFloat()
+                                        when {
+                                            offset.x < w / 3f -> viewModelFlipSpread(viewModel, FlipDirection.BACKWARD)
+                                            offset.x > w * 2f / 3f -> viewModelFlipSpread(viewModel, FlipDirection.FORWARD)
+                                            else -> viewModel.toggleMenu()
+                                        }
+                                    }
+                                },
+                        )
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .pointerInput(gesturesEnabled, density) {
+                                    if (!gesturesEnabled) return@pointerInput
+                                    val threshold = 48.dp.toPx()
+                                    var total = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { total = 0f },
+                                        onDragEnd = {
+                                            if (total <= -threshold) viewModelFlipSpread(viewModel, FlipDirection.FORWARD)
+                                            else if (total >= threshold) viewModelFlipSpread(viewModel, FlipDirection.BACKWARD)
+                                        },
+                                        onDragCancel = { total = 0f },
+                                    ) { change, amount ->
+                                        change.consume()
+                                        total += amount
+                                    }
+                                },
+                        )
                     }
                 }
                 else -> {
@@ -1095,4 +1190,11 @@ private fun KeepScreenOnEffect(activity: Activity?, keepOn: Boolean) {
         if (keepOn) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
+}
+
+private fun viewModelFlipSpread(viewModel: ReaderViewModel, direction: FlipDirection) {
+    val before = viewModel.page.value.page?.spec ?: return
+    viewModel.flip(direction)
+    val after = viewModel.page.value.page?.spec ?: return
+    if (after.chapterIndex == before.chapterIndex && after.pageIndexInChapter != before.pageIndexInChapter) viewModel.flip(direction)
 }

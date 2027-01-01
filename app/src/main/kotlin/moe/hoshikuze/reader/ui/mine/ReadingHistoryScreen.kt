@@ -12,8 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import moe.hoshikuze.reader.ui.components.formatRelativeTime
 import moe.hoshikuze.reader.ui.components.horizontalOnly
 import moe.hoshikuze.reader.ui.components.pageScroll
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
+import moe.hoshikuze.reader.ui.components.rememberListColumns
 import moe.hoshikuze.reader.ui.components.settingsCardColor
 import moe.hoshikuze.reader.ui.components.settingsPageColor
 import moe.hoshikuze.reader.ui.components.sinkOnPress
@@ -58,6 +60,7 @@ fun ReadingHistoryScreen(
     val records by viewModel.records.collectAsStateWithLifecycle()
     val pageColor = settingsPageColor()
     val topBarScroll = rememberAppTopBarScroll()
+    val listColumns = rememberListColumns()
     var pendingRemoval by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     AppScaffold(
@@ -88,7 +91,8 @@ fun ReadingHistoryScreen(
                     .pageScroll(),
             )
         } else {
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(listColumns),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding.horizontalOnly())

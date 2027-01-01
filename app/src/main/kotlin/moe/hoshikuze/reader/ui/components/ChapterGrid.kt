@@ -31,6 +31,7 @@ internal fun <T> ChapterGridRow(
     title: (T) -> String,
     onClick: (T) -> Unit,
     modifier: Modifier = Modifier,
+    columns: Int = CHAPTER_GRID_COLUMNS,
     enabled: (T) -> Boolean = { true },
     highlighted: (T) -> Boolean = { false },
     downloaded: (T) -> Boolean = { false },
@@ -49,7 +50,7 @@ internal fun <T> ChapterGridRow(
                 modifier = Modifier.weight(1f),
             )
         }
-        repeat(CHAPTER_GRID_COLUMNS - items.size) { Spacer(Modifier.weight(1f)) }
+        repeat(columns - items.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 @Composable

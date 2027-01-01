@@ -46,6 +46,7 @@ import moe.hoshikuze.reader.ui.components.TopBarIcon
 import moe.hoshikuze.reader.ui.components.TopBarIconRow
 import moe.hoshikuze.reader.ui.components.TopBarSymbols
 import moe.hoshikuze.reader.ui.components.animationsEnabled
+import moe.hoshikuze.reader.ui.components.readerBarWidth
 import moe.hoshikuze.reader.ui.components.bottomBarEnter
 import moe.hoshikuze.reader.ui.components.bottomBarExit
 import moe.hoshikuze.reader.ui.components.blockTouchesBelow
@@ -162,6 +163,7 @@ internal fun ReaderTopBar(
             .fillMaxWidth()
             .windowInsetsPadding(readerMenuTopInsets())
             .padding(start = Dimens.gapS, end = Dimens.gapS, top = Dimens.gapXS)
+            .readerBarWidth()
             .height(Dimens.toolbarHeight)
             .blockTouchesBelow(),
         cornerRadius = Dimens.toolbarHeight / 2,
@@ -229,6 +231,7 @@ internal fun ReaderBottomBar(
                     .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
             )
             .padding(start = Dimens.gapS, end = Dimens.gapS, bottom = Dimens.gapS)
+            .readerBarWidth()
             .height(Dimens.toolbarHeight)
             .blockTouchesBelow(),
         cornerRadius = Dimens.toolbarHeight / 2,

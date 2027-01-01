@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import moe.hoshikuze.reader.ui.components.AppIcons
@@ -22,6 +23,15 @@ import moe.hoshikuze.reader.ui.components.pageScroll
 import moe.hoshikuze.reader.ui.components.rememberAppTopBarScroll
 import moe.hoshikuze.reader.ui.components.settingsPageColor
 import org.koin.compose.viewmodel.koinViewModel
+private data class ProfileEntry(
+    val heading: String,
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val actionLabel: String,
+    val actionEnabled: Boolean,
+    val onAction: () -> Unit,
+)
 @Composable
 fun ProfileScreen(
     onOpenSettings: () -> Unit,
@@ -67,34 +77,47 @@ fun ProfileScreen(
             if (data == null) {
                 LoadingState()
             } else {
-                ProfileSectionHeading("历史记录")
-                ProfileInfoCard(
-                    icon = AppIcons.Activity,
-                    title = if (data.onlineHistoryCount > 0) "看过${data.onlineHistoryCount}本在线书籍" else "还没看过在线书籍",
-                    subtitle = "管理在线浏览过的书籍",
-                    actionLabel = "查看历史",
-                    actionEnabled = data.onlineHistoryCount > 0,
-                    onAction = onOpenHistory,
+                val entries = listOf(
+                    ProfileEntry(
+                        heading = "历史记录",
+                        icon = AppIcons.Activity,
+                        title = if (data.onlineHistoryCount > 0) "看过${data.onlineHistoryCount}本在线书籍" else "还没看过在线书籍",
+                        subtitle = "管理在线浏览过的书籍",
+                        actionLabel = "查看历史",
+                        actionEnabled = data.onlineHistoryCount > 0,
+                        onAction = onOpenHistory,
+                    ),
+                    ProfileEntry(
+                        heading = "阅读时长",
+                        icon = AppIcons.Book,
+                        title = "今天读了${data.todayMinutes}分钟",
+                        subtitle = "你已经连续阅读了${data.streakDays}天",
+                        actionLabel = "查看详细数据",
+                        actionEnabled = true,
+                        onAction = onOpenStats,
+                    ),
+                    ProfileEntry(
+                        heading = "本地下载",
+                        icon = AppIcons.FileDownloads,
+                        title = if (data.downloadedCount > 0) "已下载${data.downloadedCount}本书籍" else "还没有下载过书籍",
+                        subtitle = "管理已下载的本地书籍",
+                        actionLabel = "查看下载",
+                        actionEnabled = data.downloadedCount > 0,
+                        onAction = onOpenDownloads,
+                    ),
                 )
-                Spacer(Modifier.height(ProfileSectionSpacing))
-                ProfileSectionHeading("阅读时长")
-                ProfileInfoCard(
-                    icon = AppIcons.Book,
-                    title = "今天读了${data.todayMinutes}分钟",
-                    subtitle = "你已经连续阅读了${data.streakDays}天",
-                    actionLabel = "查看详细数据",
-                    onAction = onOpenStats,
-                )
-                Spacer(Modifier.height(ProfileSectionSpacing))
-                ProfileSectionHeading("本地下载")
-                ProfileInfoCard(
-                    icon = AppIcons.FileDownloads,
-                    title = if (data.downloadedCount > 0) "已下载${data.downloadedCount}本书籍" else "还没有下载过书籍",
-                    subtitle = "管理已下载的本地书籍",
-                    actionLabel = "查看下载",
-                    actionEnabled = data.downloadedCount > 0,
-                    onAction = onOpenDownloads,
-                )
+                entries.forEachIndexed { index, entry ->
+                    if (index > 0) Spacer(Modifier.height(ProfileSectionSpacing))
+                    ProfileSectionHeading(entry.heading)
+                    ProfileInfoCard(
+                        icon = entry.icon,
+                        title = entry.title,
+                        subtitle = entry.subtitle,
+                        actionLabel = entry.actionLabel,
+                        actionEnabled = entry.actionEnabled,
+                        onAction = entry.onAction,
+                    )
+                }
             }
         }
     }

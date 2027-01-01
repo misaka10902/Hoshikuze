@@ -34,6 +34,7 @@ data class ComicDetail(
     val tags: List<String>,
     val chapters: List<ComicChapter>,
     val updatedAt: String = "",
+    val views: Int? = null,
 )
 data class ComicChapterImages(
     val chapterId: String,
@@ -221,6 +222,7 @@ class ComicRepository(val client: ComicClient) {
                 ?: results.str("datetime_updated")
                 ?: comic.str("datetime_created")
                 ?: results.str("datetime_created").orEmpty(),
+            views = results.int("popular") ?: comic.int("popular"),
         )
     }
     private suspend fun loadChapters(pathWord: String, groups: JsonObject?): List<ComicChapter> {

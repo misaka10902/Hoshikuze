@@ -15,7 +15,7 @@ class ShelfGridTest {
     @Test
     fun `宽屏按最小格宽动态增加列数`() {
         for (width in 312..2400) {
-            val adaptive = ((width + spacing) / (Dimens.bookshelfGridMin.value + spacing)).toInt()
+            val adaptive = ((width + spacing) / (Dimens.bookshelfGridMin.value + spacing)).toInt().coerceIn(3, 8)
             assertEquals(adaptive, count(width.toFloat()), "内容宽 ${width}dp")
         }
     }

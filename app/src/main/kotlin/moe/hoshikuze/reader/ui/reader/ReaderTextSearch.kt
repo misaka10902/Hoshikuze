@@ -144,7 +144,7 @@ internal fun ReaderTextSearchSheet(
     }
     val sidePadding = Modifier.padding(horizontal = 12.dp)
     val scheme = MiuixTheme.colorScheme
-    AppBottomSheet(onDismissRequest = onDismiss, title = "搜索正文") {
+    AppBottomSheet(onDismissRequest = onDismiss, title = "搜索正文", renderInRootScaffold = false) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = Dimens.gapS),
             verticalArrangement = Arrangement.spacedBy(Dimens.gapM),

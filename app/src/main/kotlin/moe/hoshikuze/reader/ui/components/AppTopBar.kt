@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -17,6 +18,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -29,6 +32,9 @@ import top.yukonga.miuix.kmp.theme.TextStyles
 internal val LocalInGlassTopBar = staticCompositionLocalOf { false }
 internal val LocalTopBarIconSurfaceAlpha = compositionLocalOf<Float?> { null }
 internal val LocalTopBarTransition = compositionLocalOf<Modifier?> { null }
+internal val LocalRailTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
+internal val LocalRailProgress = compositionLocalOf<() -> Float> { { 1f } }
+internal val LocalRailObstructionStart = compositionLocalOf<() -> Dp> { { Dp.Unspecified } }
 @Composable
 fun AppTopBar(
     title: String,
@@ -54,6 +60,9 @@ fun AppTopBar(
     }
     val backdrop = LocalBarBackdrop.current
     val bandSurface = containerColor
+    val railTitleAlpha = LocalRailTitleAlpha.current
+    val railObstructionStart = LocalRailObstructionStart.current()
+    val wide = isWideWindow(rememberWindowSizeDp())
     val collapseRamp = GlassTopAppBarDefaults.collapseRamp(scrollBehavior)
     val baseStyles = MiuixTheme.textStyles
     val topBarTextStyles = remember(baseStyles) {
@@ -80,15 +89,21 @@ fun AppTopBar(
             title = title,
             largeTitle = largeTitle ?: title,
             modifier = modifier.blockTouchesBelow(),
-            contentModifier = LocalTopBarTransition.current ?: Modifier,
-            expandable = expandable && !titleOnScroll,
+            contentModifier = Modifier
+                .padding(start = LocalRailContentInset.current())
+                .then(LocalTopBarTransition.current ?: Modifier),
+            expandable = expandable && !titleOnScroll && !wide,
             progressiveBlur = backdrop != null,
             backdrop = backdrop,
             scrollBehavior = scrollBehavior,
             isContentScrolled = scrolled,
             bandBrush = remember(bandSurface) { GlassTopAppBarDefaults.bandBrush(bandSurface) },
             buttonShadow = GlassShadows.Regular,
-            titleAlpha = titleAlpha ?: if (titleOnScroll) ({ collapseRamp.value }) else ({ 1f }),
+            titleAlpha = {
+                val base = titleAlpha?.invoke() ?: if (titleOnScroll) collapseRamp.value else 1f
+                base * railTitleAlpha()
+            },
+            centerObstructionStart = railObstructionStart,
             navigationIcon = {
                 if (navigationIcon != null || onBack != null) {
                     CompositionLocalProvider(LocalInGlassTopBar provides true) {

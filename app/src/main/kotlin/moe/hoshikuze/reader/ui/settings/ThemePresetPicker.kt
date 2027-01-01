@@ -12,7 +12,10 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -70,7 +73,10 @@ private fun PresetRow(
 ) {
     val scroll = rememberScrollState()
     val selectedRequester = remember { BringIntoViewRequester() }
+    var previousSelected by remember { mutableStateOf(selectedId) }
     LaunchedEffect(selectedId) {
+        if (previousSelected == selectedId) return@LaunchedEffect
+        previousSelected = selectedId
         withFrameNanos { }
         selectedRequester.bringIntoView()
     }

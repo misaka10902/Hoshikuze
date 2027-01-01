@@ -1,5 +1,5 @@
 [versions]
-hoshikuze = "0.1.0"
+hoshikuze = "0.2.0"
 agp = "9.5.3"
 kotlin = "2.5.0"
 ksp = "2.3.15"

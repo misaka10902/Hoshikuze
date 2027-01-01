@@ -132,6 +132,7 @@ internal fun FontSection(
         AppAlertDialog(
             onDismissRequest = actions.onDismissFontImportError,
             title = "字体导入失败",
+            renderInRootScaffold = false,
             text = error,
             confirmText = "重新选择",
             closeOnConfirm = true,
@@ -147,6 +148,7 @@ internal fun FontSection(
         AppAlertDialog(
             onDismissRequest = { deleting = null },
             title = "删除字体「${font.label}」？",
+            renderInRootScaffold = false,
             text = if (font.id == settings.fontId) "${deleteMessage}正文将换回默认字体。" else deleteMessage,
             confirmText = "删除",
             closeOnConfirm = true,

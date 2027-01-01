@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -42,6 +45,7 @@ internal val LocalBarBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 internal val LocalBarBlurDeferred = compositionLocalOf { false }
 internal val LocalPageSettled = compositionLocalOf { true }
 internal val LocalTopBarScrollBehavior = compositionLocalOf<ScrollBehavior?> { null }
+internal val LocalRailContentInset = compositionLocalOf<() -> Dp> { { 0.dp } }
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
 internal fun supportsGlassEffects(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 @Composable
@@ -129,7 +133,12 @@ fun AppScaffold(
         ) { padding ->
             CompositionLocalProvider(LocalBarBackdrop provides null) {
                 Box(Modifier.fillMaxSize().recordGlassBackdrop(activeBackdrop)) {
-                    Box(if (avoidIme) Modifier.fillMaxSize().imePadding() else Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(start = LocalRailContentInset.current())
+                            .then(if (avoidIme) Modifier.imePadding() else Modifier),
+                    ) {
                         content(padding)
                     }
                 }

@@ -17,7 +17,7 @@ fun SegmentedChoice(
         selectedIndex = selectedIndex,
         onSelect = { if (enabled) onSelect(it) },
         backdrop = null,
-        modifier = modifier,
+        modifier = modifier.appTabRowWidth(),
         height = if (compact) GlassTabRowDefaults.NeutralHeight else GlassTabRowDefaults.Height,
         tabGap = GlassTabRowDefaults.TabGap,
         colors = GlassTabRowDefaults.primaryColors(),
